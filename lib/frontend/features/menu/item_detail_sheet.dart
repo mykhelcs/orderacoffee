@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -218,18 +219,93 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
     required Color inactiveBg,
     required Color activeText,
     required Color inactiveText,
+    required bool isDark,
   }) {
-    return Material(
-      color: isSelected ? activeBg : inactiveBg,
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-          constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
-          alignment: Alignment.center,
-          child: child,
+    final selectedGradient = isDark
+        ? const LinearGradient(
+            colors: [Color(0xFFE9BE91), Color(0xFFC8935E)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
+        : const LinearGradient(
+            colors: [Color(0xFF5A3722), Color(0xFF341D0F)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          );
+
+    return AnimatedScale(
+      scale: isSelected ? 1.03 : 1.0,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutBack,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            constraints: const BoxConstraints(minHeight: 32, minWidth: 38),
+            decoration: BoxDecoration(
+              color: isSelected ? null : inactiveBg,
+              gradient: isSelected ? selectedGradient : null,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: isSelected
+                    ? Colors.white.withValues(alpha: 0.25)
+                    : activeBg.withValues(alpha: 0.14),
+                width: 1,
+              ),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: activeBg.withValues(alpha: 0.32),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFrostedCircleButton({
+    required IconData icon,
+    required Color iconColor,
+    required VoidCallback onPressed,
+  }) {
+    return ClipOval(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Material(
+          color: Colors.black.withValues(alpha: 0.28),
+          shape: CircleBorder(
+            side: BorderSide(
+              color: Colors.white.withValues(alpha: 0.32),
+              width: 1,
+            ),
+          ),
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 38,
+              height: 38,
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+          ),
         ),
       ),
     );
@@ -286,323 +362,381 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
             AddOnOption(label: 'Vanilla Syrup', price: 25),
           ];
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.94,
-      ),
-      decoration: BoxDecoration(
-        color: bgCanvas,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-      ),
-      child: Column(
-        children: [
-          // Header Bar (Picture 2: Back arrow, "Customize" title, Heart icon)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(
-                  icon:
-                      Icon(Icons.arrow_back_rounded, color: inkCol, size: 24),
-                  onPressed: () => Navigator.pop(context),
-                ),
-                Text(
-                  'Customize',
-                  style: GoogleFonts.figtree(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: inkCol,
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(
-                    _isFavorite
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    color: _isFavorite ? AppColors.bad : inkCol,
-                    size: 24,
-                  ),
-                  onPressed: _handleToggleFavorite,
-                ),
-              ],
-            ),
-          ),
-
-          // Scrollable Content
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                // Top Hero Coffee Visual (Picture 2)
-                Container(
-                  height: 180,
-                  width: double.infinity,
-                  alignment: Alignment.center,
-                  child: (widget.item.imageUrl != null &&
-                          widget.item.imageUrl!.isNotEmpty)
-                      ? Image.network(
-                          widget.item.imageUrl!,
-                          height: 170,
-                          fit: BoxFit.contain,
-                          loadingBuilder: (context, child, progress) {
-                            if (progress == null) return child;
-                            return Center(
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                    activePillBg),
-                              ),
-                            );
-                          },
-                          errorBuilder: (_, __, ___) => Center(
-                            child: CupIcon(size: 80, color: activePillBg),
-                          ),
-                        )
-                      : Center(
-                          child: CupIcon(size: 80, color: activePillBg),
-                        ),
-                ),
-
-                // Overlapping Rounded Card (Picture 2)
-                Container(
-                  padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
-                  decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(32)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black
-                            .withValues(alpha: isDark ? 0.3 : 0.05),
-                        blurRadius: 16,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.94,
+        ),
+        decoration: BoxDecoration(
+          color: bgCanvas,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        child: Column(
+          children: [
+            // Scrollable Full-Bleed Hero + Customization Content with Floating Frosted Header
+            Expanded(
+              child: Stack(
+                children: [
+                  ListView(
+                    padding: EdgeInsets.zero,
                     children: [
-                      // Drink Name & Price Row (Picture 2)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.item.name,
-                              style: GoogleFonts.figtree(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                color: inkCol,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            peso(widget.item.basePrice),
-                            style: GoogleFonts.figtree(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: inkCol,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      // Description
-                      Text(
-                        widget.item.description,
-                        style: GoogleFonts.figtree(
-                          fontSize: 13,
-                          color: muteCol,
-                          height: 1.35,
-                        ),
-                      ),
-
-                      if (_isDrink) ...[
-                        // ── SIZE SECTION (Picture 2) ────────────────────────
-                        _buildSectionTitle('Size', inkCol),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: availableSizes.map((s) {
-                              final isSelected =
-                                  _selectedSize.label == s.label;
-                              String displayLabel = s.label;
-                              if (s.label == 'Small') displayLabel = 'S';
-                              if (s.label == 'Medium') displayLabel = 'M';
-                              if (s.label == 'Large') displayLabel = 'L';
-
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: _buildPillOption(
-                                  child: Text(
-                                    displayLabel,
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 14.5,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                      color: isSelected
-                                          ? activePillText
-                                          : inactivePillText,
-                                    ),
-                                  ),
-                                  isSelected: isSelected,
-                                  activeBg: activePillBg,
-                                  inactiveBg: inactivePillBg,
-                                  activeText: activePillText,
-                                  inactiveText: inactivePillText,
-                                  onTap: () =>
-                                      setState(() => _selectedSize = s),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-
-                        // ── MILK SECTION (Picture 2) ────────────────────────
-                        _buildSectionTitle('Milk', inkCol),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: availableMilks.map((m) {
-                              final isSelected =
-                                  _selectedMilk.label == m.label;
-                              final displayLabel =
-                                  m.label == 'Whole' ? 'Regular' : m.label;
-
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: _buildPillOption(
-                                  child: Text(
-                                    displayLabel,
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 14,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                      color: isSelected
-                                          ? activePillText
-                                          : inactivePillText,
-                                    ),
-                                  ),
-                                  isSelected: isSelected,
-                                  activeBg: activePillBg,
-                                  inactiveBg: inactivePillBg,
-                                  activeText: activePillText,
-                                  inactiveText: inactivePillText,
-                                  onTap: () =>
-                                      setState(() => _selectedMilk = m),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-
-                        // ── SHOTS SECTION (Picture 2) ───────────────────────
-                        _buildSectionTitle('Shots', inkCol),
-                        Row(
-                          children: [1, 2, 3].map((shotCount) {
-                            final isSelected = _selectedShots == shotCount;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: _buildPillOption(
-                                child: Text(
-                                  '$shotCount',
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 14.5,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    color: isSelected
-                                        ? activePillText
-                                        : inactivePillText,
-                                  ),
-                                ),
-                                isSelected: isSelected,
-                                activeBg: activePillBg,
-                                inactiveBg: inactivePillBg,
-                                activeText: activePillText,
-                                inactiveText: inactivePillText,
-                                onTap: () =>
-                                    setState(() => _selectedShots = shotCount),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-
-                        // ── SUGAR LEVEL SECTION ─────────────────────────────
-                        _buildSectionTitle('Sweetness', inkCol),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: availableSugar.map((sugarLevel) {
-                              final isSelected = _selectedSugar == sugarLevel;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 10),
-                                child: _buildPillOption(
-                                  child: Text(
-                                    sugarLevel,
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 13.5,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                      color: isSelected
-                                          ? activePillText
-                                          : inactivePillText,
-                                    ),
-                                  ),
-                                  isSelected: isSelected,
-                                  activeBg: activePillBg,
-                                  inactiveBg: inactivePillBg,
-                                  activeText: activePillText,
-                                  inactiveText: inactivePillText,
-                                  onTap: () => setState(
-                                      () => _selectedSugar = sugarLevel),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-
-                        // ── ICE LEVEL SECTION (Iced Drinks) ─────────────────
-                        if (_isIcedDrink) ...[
-                          _buildSectionTitle('Ice Level', inkCol),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: availableIce.map((iceLevel) {
-                                final isSelected = _selectedIce == iceLevel;
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 10),
-                                  child: _buildPillOption(
-                                    child: Text(
-                                      iceLevel,
-                                      style: GoogleFonts.figtree(
-                                        fontSize: 13.5,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                        color: isSelected
-                                            ? activePillText
-                                            : inactivePillText,
+                      // Full-Bleed Hero Coffee Visual
+                      SizedBox(
+                        height: 225,
+                        width: double.infinity,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (widget.item.imageUrl != null &&
+                                widget.item.imageUrl!.isNotEmpty)
+                              Image.network(
+                                widget.item.imageUrl!,
+                                width: double.infinity,
+                                height: 225,
+                                fit: BoxFit.cover,
+                                loadingBuilder: (context, child, progress) {
+                                  if (progress == null) return child;
+                                  return Container(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: isDark
+                                            ? const [
+                                                Color(0xFF332620),
+                                                Color(0xFF1E1714),
+                                              ]
+                                            : const [
+                                                Color(0xFFF3E5D8),
+                                                Color(0xFFE3C8AE),
+                                              ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
                                       ),
                                     ),
-                                    isSelected: isSelected,
-                                    activeBg: activePillBg,
-                                    inactiveBg: inactivePillBg,
-                                    activeText: activePillText,
-                                    inactiveText: inactivePillText,
-                                    onTap: () =>
-                                        setState(() => _selectedIce = iceLevel),
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                          activePillBg,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                                errorBuilder: (_, __, ___) => Container(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: isDark
+                                          ? const [
+                                              Color(0xFF3A2A22),
+                                              Color(0xFF201714),
+                                            ]
+                                          : const [
+                                              Color(0xFFF5E6D8),
+                                              Color(0xFFE4C5A8),
+                                            ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
                                   ),
-                                );
-                              }).toList(),
+                                  child: Center(
+                                    child: CupIcon(size: 86, color: activePillBg),
+                                  ),
+                                ),
+                              )
+                            else
+                              Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: isDark
+                                        ? const [
+                                            Color(0xFF3A2A22),
+                                            Color(0xFF201714),
+                                          ]
+                                        : const [
+                                            Color(0xFFF5E6D8),
+                                            Color(0xFFE4C5A8),
+                                          ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: CupIcon(size: 86, color: activePillBg),
+                                ),
+                              ),
+                            // Glossy gradient overlay for contrast & depth
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.black.withValues(alpha: 0.30),
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.22),
+                                  ],
+                                  stops: const [0.0, 0.45, 1.0],
+                                ),
+                              ),
                             ),
+                          ],
+                        ),
+                      ),
+
+                      // Overlapping Glossy Rounded Card
+                      Transform.translate(
+                        offset: const Offset(0, -24),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(32),
+                            ),
+                            border: Border(
+                              top: BorderSide(
+                                color: Colors.white.withValues(
+                                  alpha: isDark ? 0.10 : 0.85,
+                                ),
+                                width: 1.2,
+                              ),
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.35 : 0.08,
+                                ),
+                                blurRadius: 18,
+                                offset: const Offset(0, -6),
+                              ),
+                            ],
                           ),
-                        ],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Drink Name & Price Row
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      widget.item.name,
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800,
+                                        color: inkCol,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: inactivePillBg,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      peso(widget.item.basePrice),
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: inkCol,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              // Description
+                              Text(
+                                widget.item.description,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 13,
+                                  color: muteCol,
+                                  height: 1.35,
+                                ),
+                              ),
+
+                              if (_isDrink) ...[
+                                // ── SIZE SECTION ──────────────────────────────
+                                _buildSectionTitle('Size', inkCol),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: availableSizes.map((s) {
+                                    final isSelected =
+                                        _selectedSize.label == s.label;
+                                    String displayLabel = s.label;
+                                    if (s.label == 'Small') displayLabel = 'S';
+                                    if (s.label == 'Medium') displayLabel = 'M';
+                                    if (s.label == 'Large') displayLabel = 'L';
+
+                                    return _buildPillOption(
+                                      isDark: isDark,
+                                      child: Text(
+                                        displayLabel,
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 13,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          color: isSelected
+                                              ? activePillText
+                                              : inactivePillText,
+                                        ),
+                                      ),
+                                      isSelected: isSelected,
+                                      activeBg: activePillBg,
+                                      inactiveBg: inactivePillBg,
+                                      activeText: activePillText,
+                                      inactiveText: inactivePillText,
+                                      onTap: () =>
+                                          setState(() => _selectedSize = s),
+                                    );
+                                  }).toList(),
+                                ),
+
+                                // ── MILK SECTION ──────────────────────────────
+                                _buildSectionTitle('Milk', inkCol),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: availableMilks.map((m) {
+                                    final isSelected =
+                                        _selectedMilk.label == m.label;
+                                    final displayLabel =
+                                        m.label == 'Whole' ? 'Regular' : m.label;
+
+                                    return _buildPillOption(
+                                      isDark: isDark,
+                                      child: Text(
+                                        displayLabel,
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 13,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          color: isSelected
+                                              ? activePillText
+                                              : inactivePillText,
+                                        ),
+                                      ),
+                                      isSelected: isSelected,
+                                      activeBg: activePillBg,
+                                      inactiveBg: inactivePillBg,
+                                      activeText: activePillText,
+                                      inactiveText: inactivePillText,
+                                      onTap: () =>
+                                          setState(() => _selectedMilk = m),
+                                    );
+                                  }).toList(),
+                                ),
+
+                                // ── SHOTS SECTION ─────────────────────────────
+                                _buildSectionTitle('Shots', inkCol),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [1, 2, 3].map((shotCount) {
+                                    final isSelected =
+                                        _selectedShots == shotCount;
+                                    return _buildPillOption(
+                                      isDark: isDark,
+                                      child: Text(
+                                        '$shotCount',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 13,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          color: isSelected
+                                              ? activePillText
+                                              : inactivePillText,
+                                        ),
+                                      ),
+                                      isSelected: isSelected,
+                                      activeBg: activePillBg,
+                                      inactiveBg: inactivePillBg,
+                                      activeText: activePillText,
+                                      inactiveText: inactivePillText,
+                                      onTap: () => setState(
+                                          () => _selectedShots = shotCount),
+                                    );
+                                  }).toList(),
+                                ),
+
+                                // ── SUGAR LEVEL SECTION ───────────────────────
+                                _buildSectionTitle('Sweetness', inkCol),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: availableSugar.map((sugarLevel) {
+                                    final isSelected =
+                                        _selectedSugar == sugarLevel;
+                                    return _buildPillOption(
+                                      isDark: isDark,
+                                      child: Text(
+                                        sugarLevel,
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 12.5,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          color: isSelected
+                                              ? activePillText
+                                              : inactivePillText,
+                                        ),
+                                      ),
+                                      isSelected: isSelected,
+                                      activeBg: activePillBg,
+                                      inactiveBg: inactivePillBg,
+                                      activeText: activePillText,
+                                      inactiveText: inactivePillText,
+                                      onTap: () => setState(
+                                          () => _selectedSugar = sugarLevel),
+                                    );
+                                  }).toList(),
+                                ),
+
+                                // ── ICE LEVEL SECTION (Iced Drinks) ───────────
+                                if (_isIcedDrink) ...[
+                                  _buildSectionTitle('Ice Level', inkCol),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: availableIce.map((iceLevel) {
+                                      final isSelected =
+                                          _selectedIce == iceLevel;
+                                      return _buildPillOption(
+                                        isDark: isDark,
+                                        child: Text(
+                                          iceLevel,
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 12.5,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w700
+                                                : FontWeight.w600,
+                                            color: isSelected
+                                                ? activePillText
+                                                : inactivePillText,
+                                          ),
+                                        ),
+                                        isSelected: isSelected,
+                                        activeBg: activePillBg,
+                                        inactiveBg: inactivePillBg,
+                                        activeText: activePillText,
+                                        inactiveText: inactivePillText,
+                                        onTap: () => setState(
+                                            () => _selectedIce = iceLevel),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ],
 
                         // ── EXTRA SECTION (Picture 2 Checkboxes) ─────────────
                         _buildSectionTitle('Extra', inkCol),
@@ -713,106 +847,197 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-
-          // ── DOCKED BOTTOM BAR (Picture 2) ───────────────────────────────────
-          Container(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              14,
-              20,
-              16 + MediaQuery.of(context).viewInsets.bottom,
-            ),
-            decoration: BoxDecoration(
-              color: cardBg,
-              border: Border(
-                  top: BorderSide(color: lineCol.withValues(alpha: 0.5))),
-            ),
-            child: Row(
-              children: [
-                // Quantity Stepper pill [- 1 +]
-                Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: inactivePillBg,
-                    borderRadius: BorderRadius.circular(26),
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.remove, size: 18),
-                        color: inkCol,
-                        onPressed: () {
-                          if (_qty > 1) {
-                            setState(() => _qty--);
-                          }
-                        },
-                      ),
-                      Text(
-                        '$_qty',
-                        style: GoogleFonts.figtree(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: inkCol,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.add, size: 18),
-                        color: inkCol,
-                        onPressed: () => setState(() => _qty++),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 14),
-                // Add to Cart / Save changes dark brown pill button
-                Expanded(
-                  child: SizedBox(
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: _saveOrAddToCart,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: activePillBg,
-                        foregroundColor: activePillText,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(26),
+
+                  // Floating Frosted Top Header Row
+                  Positioned(
+                    top: 12,
+                    left: 14,
+                    right: 14,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _buildFrostedCircleButton(
+                          icon: Icons.arrow_back_rounded,
+                          iconColor: Colors.white,
+                          onPressed: () => Navigator.pop(context),
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            widget.editLine != null
-                                ? 'Save Changes'
-                                : 'Add to Cart',
-                            style: GoogleFonts.figtree(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: activePillText,
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.28),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.32),
+                                ),
+                              ),
+                              child: Text(
+                                'Customize',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
                             ),
                           ),
-                          Text(
-                            peso(_calculateTotal()),
-                            style: GoogleFonts.figtree(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: activePillText,
-                            ),
+                        ),
+                        _buildFrostedCircleButton(
+                          icon: _isFavorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          iconColor: _isFavorite
+                              ? const Color(0xFFFF6B6B)
+                              : Colors.white,
+                          onPressed: _handleToggleFavorite,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // ── GLOSSY DOCKED BOTTOM BAR ──────────────────────────────────────
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                12,
+                20,
+                16 + MediaQuery.of(context).viewInsets.bottom,
+              ),
+              decoration: BoxDecoration(
+                color: cardBg,
+                border: Border(
+                  top: BorderSide(color: lineCol.withValues(alpha: 0.5)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  // Compact Quantity Stepper pill [- 1 +]
+                  Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(
+                      color: inactivePillBg,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: activePillBg.withValues(alpha: 0.14),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.remove, size: 17),
+                          color: inkCol,
+                          onPressed: () {
+                            if (_qty > 1) {
+                              setState(() => _qty--);
+                            }
+                          },
+                        ),
+                        Text(
+                          '$_qty',
+                          style: GoogleFonts.figtree(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.add, size: 17),
+                          color: inkCol,
+                          onPressed: () => setState(() => _qty++),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Glossy Playful Add to Cart Pill CTA
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: isDark
+                            ? const LinearGradient(
+                                colors: [
+                                  Color(0xFFE9BE91),
+                                  Color(0xFFC8935E),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              )
+                            : const LinearGradient(
+                                colors: [
+                                  Color(0xFF5A3722),
+                                  Color(0xFF341D0F),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.25),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: activePillBg.withValues(alpha: 0.35),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
                           ),
                         ],
                       ),
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(22),
+                        child: InkWell(
+                          onTap: _saveOrAddToCart,
+                          borderRadius: BorderRadius.circular(22),
+                          child: Container(
+                            height: 44,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 18),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  widget.editLine != null
+                                      ? 'Save Changes'
+                                      : 'Add to Cart',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: activePillText,
+                                  ),
+                                ),
+                                Text(
+                                  peso(_calculateTotal()),
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: activePillText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

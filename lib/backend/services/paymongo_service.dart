@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/order.dart';
 
 /// Configuration for PayMongo API & Webhook integration.
@@ -43,7 +44,73 @@ class PayMongoConfig {
 
   static const String apiBaseUrl = 'https://api.paymongo.com/v1';
 
-  static bool get isConfigured => secretKey.isNotEmpty;
+  static const String _prefsSecretKey = 'cafego_paymongo_secret_key';
+  static const String _prefsPublicKey = 'cafego_paymongo_public_key';
+  static String _runtimeSecretKey = '';
+  static String _runtimePublicKey = '';
+
+  static String get effectivePublicKey =>
+      _runtimePublicKey.isNotEmpty ? _runtimePublicKey : publicKey;
+
+  static String get effectiveSecretKey =>
+      _runtimeSecretKey.isNotEmpty ? _runtimeSecretKey : secretKey;
+
+  static bool get isConfigured => effectiveSecretKey.isNotEmpty;
+
+  static bool get _canUseSharedPreferences {
+    try {
+      final bindingName = WidgetsBinding.instance.runtimeType.toString();
+      if (bindingName.contains('TestWidgetsFlutterBinding') ||
+          bindingName.contains('AutomatedTestWidgetsFlutterBinding')) {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> loadRuntimeKeys() async {
+    if (!_canUseSharedPreferences) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final s = prefs.getString(_prefsSecretKey) ?? '';
+      final p = prefs.getString(_prefsPublicKey) ?? '';
+      if (s.isNotEmpty) _runtimeSecretKey = s.trim();
+      if (p.isNotEmpty) _runtimePublicKey = p.trim();
+    } catch (_) {}
+  }
+
+  static Future<void> setRuntimeSecretKey(String key) async {
+    _runtimeSecretKey = key.trim();
+    if (!_canUseSharedPreferences) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_runtimeSecretKey.isEmpty) {
+        await prefs.remove(_prefsSecretKey);
+      } else {
+        await prefs.setString(_prefsSecretKey, _runtimeSecretKey);
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> setRuntimePublicKey(String key) async {
+    _runtimePublicKey = key.trim();
+    if (!_canUseSharedPreferences) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_runtimePublicKey.isEmpty) {
+        await prefs.remove(_prefsPublicKey);
+      } else {
+        await prefs.setString(_prefsPublicKey, _runtimePublicKey);
+      }
+    } catch (_) {}
+  }
+
+  static void clearRuntimeKeys() {
+    _runtimeSecretKey = '';
+    _runtimePublicKey = '';
+  }
 }
 
 class PayMongoCheckoutSession {
@@ -54,6 +121,7 @@ class PayMongoCheckoutSession {
     required this.paymentMethodType,
     required this.amountCentavos,
     this.isSimulated = false,
+    this.apiError,
   });
 
   final String id;
@@ -62,6 +130,7 @@ class PayMongoCheckoutSession {
   final String paymentMethodType;
   final int amountCentavos;
   final bool isSimulated;
+  final String? apiError;
 }
 
 class PayMongoWebhookEvent {
@@ -164,10 +233,12 @@ class PayMongoService {
       });
     }
 
+    final cleanEmail = draft.userEmail?.trim() ?? '';
+
     return {
       'data': {
         'attributes': {
-          'send_email_receipt': draft.userEmail != null && draft.userEmail!.isNotEmpty,
+          'send_email_receipt': true,
           'show_description': true,
           'show_line_items': true,
           'description': 'CafeGO Order $orderId (${draft.type.value})',
@@ -178,8 +249,7 @@ class PayMongoService {
           'cancel_url': '${PayMongoConfig.checkoutCancelUrl}?orderId=$orderId',
           'billing': {
             'name': draft.userName,
-            if (draft.userEmail != null && draft.userEmail!.isNotEmpty)
-              'email': draft.userEmail,
+            if (cleanEmail.isNotEmpty) 'email': cleanEmail,
           },
           'metadata': {
             'orderId': orderId,
@@ -192,8 +262,22 @@ class PayMongoService {
     };
   }
 
+  /// Extracts a human-readable error message from a PayMongo REST error body.
+  String? _extractApiError(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final errors = decoded['errors'] as List<dynamic>?;
+      if (errors != null && errors.isNotEmpty && errors.first is Map) {
+        final detail = (errors.first as Map)['detail'] as String?;
+        if (detail != null && detail.isNotEmpty) return detail;
+      }
+    } catch (_) {}
+    return 'PayMongo API error ($statusCode)';
+  }
+
   /// Creates a PayMongo Checkout Session for `gcash`, `maya`, or `card`.
-  /// If `PAYMONGO_SECRET_KEY` is provided, calls PayMongo REST API directly;
+  /// If a PayMongo secret key is configured (compile-time or runtime), calls
+  /// PayMongo REST API `/v1/checkout_sessions` (falling back to `/v1/links`);
   /// otherwise returns a sandbox session ready for webhook or in-app authorization.
   Future<PayMongoCheckoutSession> createCheckoutSession({
     required String orderId,
@@ -202,18 +286,21 @@ class PayMongoService {
     final payload = buildCheckoutPayload(orderId: orderId, draft: draft);
     final amountCentavos = (draft.total * 100).round();
     final methodType = draft.payment.paymongoMethodType;
+    String? apiError;
 
     if (PayMongoConfig.isConfigured) {
+      final basicAuth =
+          'Basic ${base64Encode(utf8.encode('${PayMongoConfig.effectiveSecretKey}:'))}';
+      final headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': basicAuth,
+      };
+
       try {
-        final basicAuth =
-            'Basic ${base64Encode(utf8.encode('${PayMongoConfig.secretKey}:'))}';
         final response = await _httpClient.post(
           Uri.parse('${PayMongoConfig.apiBaseUrl}/checkout_sessions'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'Authorization': basicAuth,
-          },
+          headers: headers,
           body: jsonEncode(payload),
         );
 
@@ -221,25 +308,65 @@ class PayMongoService {
           final decoded = jsonDecode(response.body) as Map<String, dynamic>;
           final data = decoded['data'] as Map<String, dynamic>? ?? {};
           final attrs = data['attributes'] as Map<String, dynamic>? ?? {};
-          return PayMongoCheckoutSession(
-            id: data['id'] as String? ?? 'cs_$orderId',
-            checkoutUrl: attrs['checkout_url'] as String? ?? '',
-            referenceNumber: orderId,
-            paymentMethodType: methodType,
-            amountCentavos: amountCentavos,
-            isSimulated: false,
-          );
+          final checkoutUrl = attrs['checkout_url'] as String? ?? '';
+          if (checkoutUrl.isNotEmpty) {
+            return PayMongoCheckoutSession(
+              id: data['id'] as String? ?? 'cs_$orderId',
+              checkoutUrl: checkoutUrl,
+              referenceNumber: orderId,
+              paymentMethodType: methodType,
+              amountCentavos: amountCentavos,
+              isSimulated: false,
+            );
+          }
         } else {
+          apiError = _extractApiError(response.body, response.statusCode);
           debugPrint(
-              '[PayMongo] API returned ${response.statusCode}: ${response.body}');
+              '[PayMongo] Checkout Session API returned ${response.statusCode}: ${response.body}');
+
+          // Fallback to PayMongo Payment Links API (`/v1/links`)
+          if (amountCentavos >= 10000) {
+            final linkPayload = {
+              'data': {
+                'attributes': {
+                  'amount': amountCentavos,
+                  'description': 'CafeGO Order $orderId (${draft.type.value})',
+                  'remarks': orderId,
+                },
+              },
+            };
+            final linkRes = await _httpClient.post(
+              Uri.parse('${PayMongoConfig.apiBaseUrl}/links'),
+              headers: headers,
+              body: jsonEncode(linkPayload),
+            );
+            if (linkRes.statusCode >= 200 && linkRes.statusCode < 300) {
+              final decoded = jsonDecode(linkRes.body) as Map<String, dynamic>;
+              final data = decoded['data'] as Map<String, dynamic>? ?? {};
+              final attrs = data['attributes'] as Map<String, dynamic>? ?? {};
+              final checkoutUrl = attrs['checkout_url'] as String? ?? '';
+              if (checkoutUrl.isNotEmpty) {
+                return PayMongoCheckoutSession(
+                  id: data['id'] as String? ?? 'link_$orderId',
+                  checkoutUrl: checkoutUrl,
+                  referenceNumber: orderId,
+                  paymentMethodType: methodType,
+                  amountCentavos: amountCentavos,
+                  isSimulated: false,
+                );
+              }
+            }
+          }
         }
       } catch (e) {
+        apiError = 'Network error contacting PayMongo: $e';
         debugPrint('[PayMongo] Network error creating checkout session: $e');
       }
     }
 
     final cleanId = orderId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-    final sessionId = 'cs_test_${cleanId}_${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final sessionId =
+        'cs_test_${cleanId}_${DateTime.now().millisecondsSinceEpoch % 10000}';
     return PayMongoCheckoutSession(
       id: sessionId,
       checkoutUrl: 'https://checkout.paymongo.com/$sessionId?orderId=$orderId',
@@ -247,11 +374,13 @@ class PayMongoService {
       paymentMethodType: methodType,
       amountCentavos: amountCentavos,
       isSimulated: true,
+      apiError: apiError,
     );
   }
 
   /// Queries PayMongo's Checkout Session API (`GET /v1/checkout_sessions/{id}`)
-  /// to verify whether payment has completed (`paid`) or is still pending.
+  /// or Payment Links API (`GET /v1/links/{id}`) to verify whether payment has
+  /// completed (`paid`) or is still pending.
   Future<PaymentStatus> retrieveCheckoutSessionStatus(String sessionId) async {
     if (!PayMongoConfig.isConfigured ||
         sessionId.isEmpty ||
@@ -259,11 +388,15 @@ class PayMongoService {
       return PaymentStatus.pending;
     }
 
+    final endpoint = sessionId.startsWith('link_')
+        ? '${PayMongoConfig.apiBaseUrl}/links/$sessionId'
+        : '${PayMongoConfig.apiBaseUrl}/checkout_sessions/$sessionId';
+
     try {
       final basicAuth =
-          'Basic ${base64Encode(utf8.encode('${PayMongoConfig.secretKey}:'))}';
+          'Basic ${base64Encode(utf8.encode('${PayMongoConfig.effectiveSecretKey}:'))}';
       final response = await _httpClient.get(
-        Uri.parse('${PayMongoConfig.apiBaseUrl}/checkout_sessions/$sessionId'),
+        Uri.parse(endpoint),
         headers: {
           'Accept': 'application/json',
           'Authorization': basicAuth,
@@ -274,6 +407,11 @@ class PayMongoService {
         final decoded = jsonDecode(response.body) as Map<String, dynamic>;
         final data = decoded['data'] as Map<String, dynamic>? ?? {};
         final attrs = data['attributes'] as Map<String, dynamic>? ?? {};
+
+        final topStatus = (attrs['status'] as String? ?? '').toLowerCase();
+        if (topStatus == 'paid') {
+          return PaymentStatus.paid;
+        }
 
         final payments = attrs['payments'] as List<dynamic>? ?? const [];
         for (final p in payments) {

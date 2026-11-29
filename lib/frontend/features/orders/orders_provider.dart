@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
+import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import '../auth/auth_provider.dart';
 
 // ─── Production Repository & Service Providers ───────────────────────────────
@@ -14,6 +16,10 @@ final orderRepositoryProvider = Provider<OrderRepository>((ref) {
 
 final paymongoServiceProvider = Provider<PayMongoService>((ref) {
   return PayMongoService();
+});
+
+final receiptEmailServiceProvider = Provider<ReceiptEmailService>((ref) {
+  return ReceiptEmailService();
 });
 
 // ─── Stream Providers ─────────────────────────────────────────────────────────
@@ -105,13 +111,19 @@ class OrdersState {
 }
 
 class OrdersNotifier extends StateNotifier<OrdersState> {
-  OrdersNotifier(this._repo, [PayMongoService? paymongo, this._ref])
-      : _paymongo = paymongo ?? PayMongoService(),
+  OrdersNotifier(
+    this._repo, [
+    PayMongoService? paymongo,
+    this._ref,
+    ReceiptEmailService? receiptEmailService,
+  ])  : _paymongo = paymongo ?? PayMongoService(),
+        _receiptEmail = receiptEmailService ?? ReceiptEmailService(),
         super(const OrdersState());
 
   final OrderRepository _repo;
   final PayMongoService _paymongo;
   final Ref? _ref;
+  final ReceiptEmailService _receiptEmail;
 
   void selectTrackingOrder(String orderId) {
     state = state.copyWith(trackingOrderId: orderId);
@@ -181,10 +193,55 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         trackingOrderId: id,
         lastPaymongoSession: session,
       );
+      unawaited(_autoSendReceiptForOrder(id, fallbackDraft: effectiveDraft));
       return id;
     } catch (e) {
       state = state.copyWith(isPlacingOrder: false, error: e.toString());
       rethrow;
+    }
+  }
+
+  Future<void> _autoSendReceiptForOrder(
+    String orderId, {
+    OrderDraft? fallbackDraft,
+  }) async {
+    Order? order;
+    try {
+      order = await _repo.getOrder(orderId);
+    } catch (_) {}
+
+    if (order == null && fallbackDraft != null) {
+      order = Order(
+        id: orderId,
+        userId: fallbackDraft.userId,
+        userName: fallbackDraft.userName,
+        userEmail: fallbackDraft.userEmail,
+        items: fallbackDraft.items,
+        subtotal: fallbackDraft.subtotal,
+        deliveryFee: fallbackDraft.deliveryFee,
+        discount: fallbackDraft.discount,
+        rewardCode: fallbackDraft.rewardCode,
+        total: fallbackDraft.total,
+        type: fallbackDraft.type,
+        tableNo: fallbackDraft.tableNo,
+        address: fallbackDraft.address,
+        payment: fallbackDraft.payment,
+        paymentStatus: fallbackDraft.paymentStatus,
+        status: OrderStatus.received,
+        note: fallbackDraft.note,
+        paymongoCheckoutId: fallbackDraft.paymongoCheckoutId,
+        paymongoCheckoutUrl: fallbackDraft.paymongoCheckoutUrl,
+        paymongoPaymentId: fallbackDraft.paymongoPaymentId,
+        branchId: fallbackDraft.branchId,
+        branchName: fallbackDraft.branchName,
+        pickupTime: fallbackDraft.pickupTime,
+        serveware: fallbackDraft.serveware,
+        createdAt: DateTime.now(),
+      );
+    }
+
+    if (order != null && (order.userEmail ?? '').trim().contains('@')) {
+      await _receiptEmail.sendOrderReceipt(order);
     }
   }
 
@@ -198,6 +255,49 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       paymongoPaymentId:
           paymentId ?? 'pay_${DateTime.now().millisecondsSinceEpoch}',
     );
+    unawaited(_autoSendReceiptForOrder(orderId));
+  }
+
+  Future<PayMongoCheckoutSession> createOrRefreshPayMongoSession(
+    Order order,
+  ) async {
+    final draft = OrderDraft(
+      userId: order.userId,
+      userName: order.userName,
+      userEmail: order.userEmail,
+      items: order.items,
+      type: order.type,
+      tableNo: order.tableNo,
+      address: order.address,
+      payment: order.payment,
+      paymentStatus: order.paymentStatus,
+      note: order.note,
+      subtotal: order.computedSubtotal,
+      deliveryFee: order.deliveryFee,
+      discount: order.discount,
+      rewardCode: order.rewardCode,
+      branchId: order.branchId,
+      branchName: order.branchName,
+      branchLat: order.branchLat,
+      branchLng: order.branchLng,
+      deliveryLat: order.deliveryLat,
+      deliveryLng: order.deliveryLng,
+      pickupTime: order.pickupTime,
+      serveware: order.serveware,
+    );
+
+    final session = await _paymongo.createCheckoutSession(
+      orderId: order.id,
+      draft: draft,
+    );
+    await _repo.updatePaymentStatus(
+      order.id,
+      PaymentStatus.pending,
+      paymongoCheckoutId: session.id,
+      paymongoCheckoutUrl: session.checkoutUrl,
+    );
+    state = state.copyWith(lastPaymongoSession: session);
+    return session;
   }
 
   Future<PaymentStatus> verifyPayMongoPayment(
@@ -212,10 +312,33 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         PaymentStatus.paid,
         paymongoPaymentId: 'pm_${checkoutSessionId.replaceAll('cs_', '')}',
       );
+      unawaited(_autoSendReceiptForOrder(orderId));
     } else if (status == PaymentStatus.failed) {
       await _repo.updatePaymentStatus(orderId, PaymentStatus.failed);
     }
     return status;
+  }
+
+  Future<ReceiptEmailResult> sendOrderReceiptEmail(
+    Order order, {
+    String? recipientEmail,
+    bool openMailClient = false,
+  }) async {
+    final trimmed = recipientEmail?.trim();
+    if (trimmed != null &&
+        trimmed.isNotEmpty &&
+        trimmed != (order.userEmail ?? '').trim()) {
+      await _repo.updatePaymentStatus(
+        order.id,
+        order.paymentStatus,
+        userEmail: trimmed,
+      );
+    }
+    return _receiptEmail.sendOrderReceipt(
+      order,
+      overrideEmail: trimmed,
+      openMailClientFallback: openMailClient,
+    );
   }
 
   Future<void> advanceStatus(String orderId, OrderStatus next) async {
@@ -278,5 +401,6 @@ final ordersProvider =
     ref.watch(orderRepositoryProvider),
     ref.watch(paymongoServiceProvider),
     ref,
+    ref.watch(receiptEmailServiceProvider),
   );
 });

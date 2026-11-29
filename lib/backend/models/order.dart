@@ -214,6 +214,7 @@ class OrderDraft {
     this.driverPhone,
     this.driverStatus,
     this.stampEarned = false,
+    this.tableReleased = false,
     this.pickupTime,
     this.serveware,
   }) : _explicitSubtotal = subtotal;
@@ -248,6 +249,7 @@ class OrderDraft {
   final String? driverPhone;
   final String? driverStatus;
   final bool stampEarned;
+  final bool tableReleased;
   final String? pickupTime;
   final String? serveware;
 
@@ -325,6 +327,7 @@ class OrderDraft {
       if (driverPhone != null) 'driverPhone': driverPhone,
       if (driverStatus != null) 'driverStatus': driverStatus,
       'stampEarned': stampEarned,
+      'tableReleased': tableReleased,
       if (pickupTime != null && pickupTime!.isNotEmpty) 'pickupTime': pickupTime,
       if (serveware != null && serveware!.isNotEmpty) 'serveware': serveware,
     };
@@ -366,6 +369,7 @@ class Order {
     this.driverPhone,
     this.driverStatus,
     this.stampEarned = false,
+    this.tableReleased = false,
     this.pickupTime,
     this.serveware,
     this.createdAt,
@@ -405,6 +409,7 @@ class Order {
   final String? driverPhone;
   final String? driverStatus;
   final bool stampEarned;
+  final bool tableReleased;
   final String? pickupTime;
   final String? serveware;
   final DateTime? createdAt;
@@ -412,6 +417,43 @@ class Order {
 
   double get computedSubtotal =>
       subtotal ?? items.fold(0.0, (acc, item) => acc + item.total);
+
+  String get productTitle {
+    if (items.isEmpty) return 'CafeGO Order';
+    if (items.length == 1) return items.first.name;
+    if (items.length == 2) return '${items[0].name}, ${items[1].name}';
+    return '${items.first.name} + ${items.length - 1} more';
+  }
+
+  String get shortCode {
+    if (id.startsWith('ORD-')) return '#$id';
+    final tail = id.length >= 4 ? id.substring(id.length - 4) : id;
+    return '#BB${tail.toUpperCase()}';
+  }
+
+  String get customerStatusLabel {
+    switch (status) {
+      case OrderStatus.received:
+        return paymentStatus == PaymentStatus.paid
+            ? 'Pending Prep'
+            : 'Pending Payment';
+      case OrderStatus.preparing:
+        return 'Preparing';
+      case OrderStatus.ready:
+        switch (type) {
+          case OrderType.delivery:
+            return 'Out for Delivery';
+          case OrderType.dineIn:
+            return 'Ready to Serve';
+          case OrderType.pickup:
+            return 'Ready for Pickup';
+        }
+      case OrderStatus.completed:
+        return 'Completed';
+      case OrderStatus.cancelled:
+        return 'Cancelled';
+    }
+  }
 
   factory Order.fromFirestore(DocumentSnapshot doc) {
     final data = (doc.data() as Map<String, dynamic>?) ?? {};
@@ -466,6 +508,7 @@ class Order {
       driverPhone: map['driverPhone'] as String?,
       driverStatus: map['driverStatus'] as String?,
       stampEarned: map['stampEarned'] as bool? ?? false,
+      tableReleased: map['tableReleased'] as bool? ?? false,
       pickupTime: map['pickupTime'] as String?,
       serveware: map['serveware'] as String?,
       createdAt: parseDate(map['createdAt']),
@@ -510,6 +553,7 @@ class Order {
       if (driverPhone != null) 'driverPhone': driverPhone,
       if (driverStatus != null) 'driverStatus': driverStatus,
       'stampEarned': stampEarned,
+      'tableReleased': tableReleased,
       if (pickupTime != null) 'pickupTime': pickupTime,
       if (serveware != null) 'serveware': serveware,
       if (createdAt != null) 'createdAt': Timestamp.fromDate(createdAt!),
@@ -551,6 +595,7 @@ class Order {
     String? driverPhone,
     String? driverStatus,
     bool? stampEarned,
+    bool? tableReleased,
     String? pickupTime,
     String? serveware,
     DateTime? createdAt,
@@ -590,6 +635,7 @@ class Order {
       driverPhone: driverPhone ?? this.driverPhone,
       driverStatus: driverStatus ?? this.driverStatus,
       stampEarned: stampEarned ?? this.stampEarned,
+      tableReleased: tableReleased ?? this.tableReleased,
       pickupTime: pickupTime ?? this.pickupTime,
       serveware: serveware ?? this.serveware,
       createdAt: createdAt ?? this.createdAt,
@@ -609,6 +655,7 @@ class Order {
           paymentStatus == other.paymentStatus &&
           driverId == other.driverId &&
           stampEarned == other.stampEarned &&
+          tableReleased == other.tableReleased &&
           riderLat == other.riderLat &&
           riderLng == other.riderLng;
 
@@ -620,6 +667,7 @@ class Order {
         status,
         paymentStatus,
         stampEarned,
+        tableReleased,
         riderLat,
         riderLng,
       );

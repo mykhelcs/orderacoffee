@@ -35,7 +35,9 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test
-          flutter build web --release --base-href "/orderacoffee/"
+          flutter build web --release --base-href "/orderacoffee/" \
+            --dart-define=PAYMONGO_PUBLIC_KEY="${{ secrets.PAYMONGO_PUBLIC_KEY }}" \
+            --dart-define=PAYMONGO_SECRET_KEY="${{ secrets.PAYMONGO_SECRET_KEY }}"
           cp build/web/index.html build/web/404.html
           touch build/web/.nojekyll
           rm -rf /tmp/flutter-web-build

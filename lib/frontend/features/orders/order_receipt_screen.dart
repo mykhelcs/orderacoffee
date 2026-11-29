@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import 'orders_provider.dart';
 
 class OrderReceiptScreen extends ConsumerWidget {
@@ -12,6 +13,110 @@ class OrderReceiptScreen extends ConsumerWidget {
     required this.orderId,
     super.key,
   });
+
+  Future<void> _promptEmailReceipt(
+    BuildContext context,
+    WidgetRef ref,
+    Order order,
+  ) async {
+    final initial = ReceiptEmailService.sentRecipientFor(order.id) ??
+        (order.userEmail ?? '').trim();
+    final ctrl = TextEditingController(text: initial);
+    String? errorText;
+
+    final action = await showDialog<({String email, bool openMailClient})>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Text('Email Order Receipt'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Send a copy of your official CafeGO receipt to your email address:',
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: ctrl,
+                    keyboardType: TextInputType.emailAddress,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Recipient Email',
+                      hintText: 'you@example.com',
+                      errorText: errorText,
+                      prefixIcon: const Icon(Icons.email_outlined),
+                    ),
+                    onChanged: (_) {
+                      if (errorText != null) {
+                        setDialogState(() => errorText = null);
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final email = ctrl.text.trim();
+                    if (email.isEmpty || !email.contains('@')) {
+                      setDialogState(
+                        () => errorText = 'Enter a valid email address',
+                      );
+                      return;
+                    }
+                    Navigator.of(ctx).pop(
+                      (email: email, openMailClient: true),
+                    );
+                  },
+                  child: const Text('Open in Mail App'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final email = ctrl.text.trim();
+                    if (email.isEmpty || !email.contains('@')) {
+                      setDialogState(
+                        () => errorText = 'Enter a valid email address',
+                      );
+                      return;
+                    }
+                    Navigator.of(ctx).pop(
+                      (email: email, openMailClient: false),
+                    );
+                  },
+                  child: const Text('Send Receipt'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (action == null || !context.mounted) return;
+    final result = await ref.read(ordersProvider.notifier).sendOrderReceiptEmail(
+          order,
+          recipientEmail: action.email,
+          openMailClient: action.openMailClient,
+        );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.sent
+              ? 'Receipt sent to ${result.recipientEmail}!'
+              : 'Could not send receipt email. Check address and try again.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -53,7 +158,7 @@ class OrderReceiptScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Order #${order.id}',
+                        'Order ${order.shortCode}',
                         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                               fontWeight: FontWeight.bold,
                               color: Colors.brown.shade800,
@@ -61,10 +166,21 @@ class OrderReceiptScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Status: ${order.status.name.toUpperCase()}',
+                        'Status: ${order.customerStatusLabel.toUpperCase()}',
                         style: TextStyle(
                           fontSize: 16,
                           color: _getStatusColor(order.status),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Payment: ${order.payment.label} • ${order.paymentStatus.value.toUpperCase()}',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: order.paymentStatus == PaymentStatus.paid
+                              ? Colors.green.shade700
+                              : Colors.orange.shade800,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -208,7 +324,59 @@ class OrderReceiptScreen extends ConsumerWidget {
                     ],
                   ),
 
+                // Email Receipt Status Banner
+                if ((ReceiptEmailService.sentRecipientFor(order.id) ??
+                        order.userEmail ??
+                        '')
+                    .isNotEmpty) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.green.shade200),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.mark_email_read_outlined,
+                          size: 18,
+                          color: Colors.green.shade800,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Receipt emailed to ${ReceiptEmailService.sentRecipientFor(order.id) ?? order.userEmail}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.green.shade800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
                 // Action Buttons
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _promptEmailReceipt(context, ref, order),
+                    icon: const Icon(Icons.email_outlined),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    label: const Text('Email Receipt'),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(

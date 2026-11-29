@@ -96,7 +96,7 @@ class OrderCard extends StatelessWidget {
                       ? (order.userName.trim().isNotEmpty
                           ? order.userName
                           : 'Customer')
-                      : order.id,
+                      : order.productTitle,
                   style: GoogleFonts.playfairDisplay(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -106,7 +106,10 @@ class OrderCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              StatusBadge(status: order.status),
+              StatusBadge(
+                status: order.status,
+                customLabel: isStaffView ? null : order.customerStatusLabel,
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -114,7 +117,7 @@ class OrderCard extends StatelessWidget {
           Text(
             isStaffView
                 ? '${_itemsSummary()}\n$typeDescription • ${order.payment.label} (${order.paymentStatus.name.toUpperCase()}) • ${peso(order.total)}'
-                : '${_itemsSummary()} • ${peso(order.total)}',
+                : '${_itemsSummary()} • ${order.shortCode} • ${peso(order.total)}',
             style: GoogleFonts.figtree(
               fontSize: 13,
               color: muteCol,

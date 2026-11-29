@@ -8,13 +8,15 @@ class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,
     required this.status,
+    this.customLabel,
   });
 
   final OrderStatus status;
+  final String? customLabel;
 
   @override
   Widget build(BuildContext context) {
-    final text = kOrderLabels[status.name] ?? status.name;
+    final text = customLabel ?? kOrderLabels[status.name] ?? status.name;
 
     final isCancelled = status == OrderStatus.cancelled;
     final bg = isCancelled ? AppColors.bad.withValues(alpha: 0.15) : AppColors.crema;

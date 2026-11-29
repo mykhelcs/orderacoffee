@@ -290,8 +290,119 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
 
+      final payLaterBtn = find.text('Pay Later / Track Order (Pending)');
+      if (payLaterBtn.evaluate().isNotEmpty) {
+        await tester.tap(payLaterBtn);
+        await tester.pumpAndSettle();
+      }
+
       expect(orderRepo.callCount, 1);
       expect(find.text('Order Tracking Screen'), findsOneWidget);
+    });
+
+    testWidgets('Pickup disables Pay at counter and defaults to GCash', (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: CheckoutScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pay at counter (Dine-in only)'), findsOneWidget);
+      final chip = tester.widget<ChoiceChip>(
+        find.ancestor(
+          of: find.text('Pay at counter (Dine-in only)'),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      expect(chip.onSelected, isNull);
+    });
+
+    testWidgets('Dine-in renders space-saving table dropdown instead of individual table chips', (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: CheckoutScreen(),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Dine-in'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DropdownButton<String>), findsOneWidget);
+      expect(find.text('Open Seating • Available'), findsOneWidget);
+      expect(find.text('Table 1'), findsNothing);
+      expect(find.text('Table 2'), findsNothing);
+    });
+
+    testWidgets('Delivery Call upon arrival pops up customer info card with extra backup phone field', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeFs = FakeFirebaseFirestore();
+      final userRepo = UserRepository(firestore: fakeFs);
+      final loyaltyRepo = LoyaltyRepository(firestore: fakeFs);
+      final mockUser = MockUser(
+        uid: 'cust-call-1',
+        email: 'juan@cebu.ph',
+        displayName: 'Juan Cebu',
+      );
+      final authRepo = AuthRepository(
+        auth: MockFirebaseAuth(signedIn: true, mockUser: mockUser),
+        firestore: fakeFs,
+      );
+      const profile = UserProfile(
+        uid: 'cust-call-1',
+        name: 'Juan Cebu',
+        email: 'juan@cebu.ph',
+        phone: '+63 917 555 1234',
+        role: 'customer',
+      );
+      await userRepo.createProfile(profile);
+      final authNotifier = _TestAuthNotifier(
+        authRepo,
+        userRepo,
+        initialProfile: profile,
+        loyaltyRepo: loyaltyRepo,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith((ref) => authNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: CheckoutScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Delivery'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Call upon arrival'));
+      await tester.tap(find.text('Call upon arrival'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Customer Information'), findsOneWidget);
+      expect(find.text('Name: Juan Cebu'), findsOneWidget);
+      expect(
+        find.text('Extra / Backup Number (If Unreachable)'),
+        findsOneWidget,
+      );
     });
   });
 }

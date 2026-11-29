@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/repositories/order_repository.dart';
+import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
@@ -22,6 +24,17 @@ class StaffScreen extends ConsumerStatefulWidget {
 }
 
 class _StaffScreenState extends ConsumerState<StaffScreen> {
+  static const List<String> _managedTables = [
+    'Table 1',
+    'Table 2',
+    'Table 3',
+    'Table 4',
+    'Table 5',
+    'Table 6',
+    'Bar Counter',
+    'Al Fresco',
+  ];
+
   String _selectedFilter = 'All';
   Timer? _prepTicker;
 
@@ -287,6 +300,211 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     ).whenComplete(cashCtrl.dispose);
   }
 
+  void _showTableManagerSheet(BuildContext context) {
+    var selectedBranch = kCafeBranches.first;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Consumer(
+          builder: (ctx, ref, _) {
+            return StatefulBuilder(
+              builder: (ctx, setSheetState) {
+                final theme = Theme.of(ctx);
+                final isDark = theme.brightness == Brightness.dark;
+                final cardBg = isDark ? AppColors.cardDark : AppColors.cardLight;
+                final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
+                final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
+                final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
+                final allOrders =
+                    ref.watch(allOrdersStreamProvider).valueOrNull ??
+                        const <Order>[];
+
+                return Container(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+                  ),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
+                    border: Border.all(color: lineCol),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: lineCol,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Dine-In Table Availability',
+                            style: GoogleFonts.playfairDisplay(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: inkCol,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        'Release finished tables or reserve seats per branch.',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12.5,
+                          color: muteCol,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 36,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: kCafeBranches.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (_, idx) {
+                            final branch = kCafeBranches[idx];
+                            final sel = branch.id == selectedBranch.id;
+                            return ChoiceChip(
+                              label: Text(
+                                branch.name.replaceFirst('CafeGO ', ''),
+                                style: GoogleFonts.figtree(
+                                  fontSize: 12,
+                                  fontWeight:
+                                      sel ? FontWeight.w700 : FontWeight.w500,
+                                  color: sel ? cardBg : inkCol,
+                                ),
+                              ),
+                              selected: sel,
+                              selectedColor: inkCol,
+                              onSelected: (_) =>
+                                  setSheetState(() => selectedBranch = branch),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: _managedTables.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final table = _managedTables[idx];
+                            final occupied =
+                                OrderRepository.isTableOccupiedForBranch(
+                              selectedBranch.id,
+                              table,
+                              allOrders,
+                            );
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: occupied
+                                    ? AppColors.bad.withValues(alpha: 0.08)
+                                    : AppColors.ok.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: occupied
+                                      ? AppColors.bad.withValues(alpha: 0.35)
+                                      : AppColors.ok.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    occupied
+                                        ? Icons.lock_outline_rounded
+                                        : Icons.event_seat_rounded,
+                                    color:
+                                        occupied ? AppColors.bad : AppColors.ok,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          table,
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: inkCol,
+                                          ),
+                                        ),
+                                        Text(
+                                          occupied
+                                              ? 'Occupied / Reserved'
+                                              : 'Available',
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: occupied
+                                                ? AppColors.bad
+                                                : AppColors.ok,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      await ref
+                                          .read(orderRepositoryProvider)
+                                          .setManualTableOccupied(
+                                            branchId: selectedBranch.id,
+                                            tableNo: table,
+                                            occupied: !occupied,
+                                          );
+                                      if (ctx.mounted) {
+                                        setSheetState(() {});
+                                      }
+                                    },
+                                    child: Text(
+                                      occupied
+                                          ? 'Mark Available'
+                                          : 'Mark Occupied',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -355,6 +573,20 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                     ),
                   ),
                   const Spacer(),
+                  TextButton.icon(
+                    onPressed: () => _showTableManagerSheet(context),
+                    icon: const Icon(
+                      Icons.table_restaurant_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      'Tables',
+                      style: GoogleFonts.figtree(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Sign Out',
                     icon: Icon(Icons.logout_rounded, size: 20, color: muteCol),
@@ -536,6 +768,83 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                 ),
                               ],
                               const SizedBox(height: 12),
+
+                              if (order.type == OrderType.dineIn &&
+                                  order.tableNo != null &&
+                                  order.tableNo!.isNotEmpty &&
+                                  order.tableNo != 'Open Seating') ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        order.tableReleased
+                                            ? Icons.check_circle_outline_rounded
+                                            : Icons.table_restaurant_outlined,
+                                        size: 16,
+                                        color: order.tableReleased
+                                            ? AppColors.ok
+                                            : AppColors.crema,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          order.tableReleased
+                                              ? '${order.tableNo} marked available'
+                                              : '${order.tableNo} currently occupied',
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: order.tableReleased
+                                                ? AppColors.ok
+                                                : inkCol,
+                                          ),
+                                        ),
+                                      ),
+                                      if (!order.tableReleased)
+                                        OutlinedButton(
+                                          onPressed: () async {
+                                            await ref
+                                                .read(orderRepositoryProvider)
+                                                .markTableAvailable(
+                                                  branchId: order.branchId ??
+                                                      kCafeBranches.first.id,
+                                                  tableNo: order.tableNo!,
+                                                  orderId: order.id,
+                                                );
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                ..removeCurrentSnackBar()
+                                                ..showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      '${order.tableNo} is now marked available for customers.',
+                                                    ),
+                                                  ),
+                                                );
+                                            }
+                                          },
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
+                                            minimumSize: Size.zero,
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                          child: Text(
+                                            'Mark ${order.tableNo} Available',
+                                            style: GoogleFonts.figtree(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
 
                               if (order.status == OrderStatus.received &&
                                   isUnpaid) ...[

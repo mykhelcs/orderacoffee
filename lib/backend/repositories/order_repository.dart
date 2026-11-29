@@ -31,6 +31,124 @@ class OrderRepository {
       StreamController<Map<String, Order>>.broadcast();
   static Timer? _autoSyncTimer;
   static bool _prefsLoaded = false;
+  static final Map<String, Set<String>> _manualOccupiedTables = {};
+  static final Set<String> _releasedOrderIds = {};
+
+  static bool isTableOccupiedForBranch(
+    String branchId,
+    String tableNo,
+    List<Order> orders,
+  ) {
+    final trimmed = tableNo.trim();
+    if (trimmed.isEmpty || trimmed == 'Open Seating') {
+      return false;
+    }
+    if (_manualOccupiedTables[branchId]?.contains(trimmed) ?? false) {
+      return true;
+    }
+    return orders.any(
+      (o) =>
+          o.type == OrderType.dineIn &&
+          (o.branchId == null || o.branchId == branchId) &&
+          o.tableNo == trimmed &&
+          o.status != OrderStatus.completed &&
+          o.status != OrderStatus.cancelled &&
+          !o.tableReleased &&
+          !_releasedOrderIds.contains(o.id),
+    );
+  }
+
+  static void clearTableOccupancyForTesting() {
+    _manualOccupiedTables.clear();
+    _releasedOrderIds.clear();
+    _notifyFallback();
+  }
+
+  Future<void> markTableAvailable({
+    required String branchId,
+    required String tableNo,
+    String? orderId,
+  }) async {
+    await _ensureFallbackLoaded();
+    _manualOccupiedTables[branchId]?.remove(tableNo);
+    if (orderId != null && orderId.isNotEmpty) {
+      _releasedOrderIds.add(orderId);
+    }
+
+    var localChanged = false;
+    final matchingIds = <String>[];
+    for (final entry in _fallbackOrders.entries) {
+      final o = entry.value;
+      final matchesOrder =
+          (orderId != null && orderId.isNotEmpty && o.id == orderId) ||
+          (o.type == OrderType.dineIn &&
+              (o.branchId == null || o.branchId == branchId) &&
+              o.tableNo == tableNo &&
+              o.status != OrderStatus.completed &&
+              o.status != OrderStatus.cancelled);
+      if (matchesOrder && !o.tableReleased) {
+        _releasedOrderIds.add(o.id);
+        _fallbackOrders[entry.key] = o.copyWith(
+          tableReleased: true,
+          updatedAt: DateTime.now(),
+        );
+        matchingIds.add(o.id);
+        localChanged = true;
+      }
+    }
+
+    _notifyFallback();
+    if (localChanged && _firestore == null) {
+      unawaited(_saveFallbackOrdersToPrefs());
+    }
+
+    final col = _ordersCol;
+    if (col != null) {
+      if (orderId != null && orderId.isNotEmpty) {
+        try {
+          await col.doc(orderId).update({
+            'tableReleased': true,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } catch (_) {}
+      }
+      try {
+        final snap = await col.where('tableNo', isEqualTo: tableNo).get();
+        for (final doc in snap.docs) {
+          final data = doc.data();
+          final docBranch = data['branchId'] as String?;
+          final docType = data['type'] as String? ?? '';
+          final docStatus = data['status'] as String? ?? 'received';
+          final isBranchMatch = docBranch == null || docBranch == branchId;
+          final isActive = docType == OrderType.dineIn.value &&
+              docStatus != OrderStatus.completed.name &&
+              docStatus != OrderStatus.cancelled.name;
+          if (isBranchMatch && isActive && data['tableReleased'] != true) {
+            _releasedOrderIds.add(doc.id);
+            await doc.reference.update({
+              'tableReleased': true,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> setManualTableOccupied({
+    required String branchId,
+    required String tableNo,
+    required bool occupied,
+  }) async {
+    if (occupied) {
+      _manualOccupiedTables
+          .putIfAbsent(branchId, () => <String>{})
+          .add(tableNo);
+      _notifyFallback();
+    } else {
+      await markTableAvailable(branchId: branchId, tableNo: tableNo);
+    }
+  }
 
   static void _notifyFallback() {
     if (!_fallbackOrdersController.isClosed) {
@@ -316,8 +434,11 @@ class OrderRepository {
     String? paymongoCheckoutId,
     String? paymongoCheckoutUrl,
     String? paymongoPaymentId,
+    String? userEmail,
   }) async {
     await _ensureFallbackLoaded();
+    final cleanEmail = userEmail?.trim();
+    final hasCleanEmail = cleanEmail != null && cleanEmail.isNotEmpty;
     final local = _fallbackOrders[id];
     if (local != null) {
       _fallbackOrders[id] = local.copyWith(
@@ -325,6 +446,7 @@ class OrderRepository {
         paymongoCheckoutId: paymongoCheckoutId ?? local.paymongoCheckoutId,
         paymongoCheckoutUrl: paymongoCheckoutUrl ?? local.paymongoCheckoutUrl,
         paymongoPaymentId: paymongoPaymentId ?? local.paymongoPaymentId,
+        userEmail: hasCleanEmail ? cleanEmail : local.userEmail,
         updatedAt: DateTime.now(),
       );
       _unsyncedOrderIds.add(id);
@@ -344,6 +466,7 @@ class OrderRepository {
         if (paymongoCheckoutUrl != null)
           'paymongoCheckoutUrl': paymongoCheckoutUrl,
         if (paymongoPaymentId != null) 'paymongoPaymentId': paymongoPaymentId,
+        if (hasCleanEmail) 'userEmail': cleanEmail,
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {
@@ -693,8 +816,10 @@ class OrderRepository {
       _fallbackOrders[id] = local.copyWith(
         status: OrderStatus.cancelled,
         stampEarned: false,
+        tableReleased: true,
         updatedAt: DateTime.now(),
       );
+      _releasedOrderIds.add(id);
       _unsyncedOrderIds.add(id);
       _notifyFallback();
       if (_firestore == null) {
@@ -736,6 +861,7 @@ class OrderRepository {
 
           await docRef.update({
             'status': OrderStatus.cancelled.name,
+            'tableReleased': true,
             if (data['stampEarned'] == true) 'stampEarned': false,
             'updatedAt': FieldValue.serverTimestamp(),
           });
@@ -888,10 +1014,15 @@ class OrderRepository {
             : local.paymentStatus,
         stampEarned:
             next == OrderStatus.completed ? true : local.stampEarned,
+        tableReleased:
+            next == OrderStatus.completed ? true : local.tableReleased,
         riderLat: nextRiderLat,
         riderLng: nextRiderLng,
         updatedAt: DateTime.now(),
       );
+      if (next == OrderStatus.completed) {
+        _releasedOrderIds.add(id);
+      }
       _unsyncedOrderIds.add(id);
       _notifyFallback();
       if (_firestore == null) {
@@ -953,6 +1084,7 @@ class OrderRepository {
             if (next == OrderStatus.completed) ...{
               'paymentStatus': PaymentStatus.paid.value,
               'stampEarned': true,
+              'tableReleased': true,
             },
             'updatedAt': FieldValue.serverTimestamp(),
           });

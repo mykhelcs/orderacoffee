@@ -7,9 +7,12 @@ import 'package:latlong2/latlong.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:orderacoffee/frontend/theme/theme.dart';
+import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
+import 'package:orderacoffee/backend/services/paymongo_service.dart';
+import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/menu/menu_provider.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
@@ -422,86 +425,219 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                           ),
                         ],
 
-                        // GCash / PayMongo QR Code Card + PAY Button
+                        // GCash / PayMongo QR Code Card + PayMongo Checkout / PAY Button
                         if (order.payment.isPayMongo &&
-                            order.paymentStatus == PaymentStatus.pending &&
+                            (order.paymentStatus == PaymentStatus.pending ||
+                                order.paymentStatus == PaymentStatus.unpaid) &&
                             order.status != OrderStatus.cancelled) ...[
-                          Container(
-                            padding: const EdgeInsets.all(18),
-                            margin: const EdgeInsets.only(bottom: 16),
-                            decoration: BoxDecoration(
-                              color: cardBg,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: AppColors.warn.withValues(alpha: 0.45),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black
-                                      .withValues(alpha: isDark ? 0.2 : 0.05),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(
-                                      Icons.qr_code_2_rounded,
-                                      color: AppColors.warn,
-                                      size: 22,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Scan QR to Pay via ${order.payment.label}',
-                                      style: GoogleFonts.figtree(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                        color: inkCol,
+                          StatefulBuilder(
+                            builder: (context, setPayCardState) {
+                              var isBusy = false;
+                              final checkoutId = order.paymongoCheckoutId ?? '';
+                              final isLiveConfigured =
+                                  PayMongoConfig.isConfigured;
+                              final isLiveSession = isLiveConfigured &&
+                                  checkoutId.isNotEmpty &&
+                                  !checkoutId.startsWith('cs_test_');
+                              final checkoutUrl =
+                                  (order.paymongoCheckoutUrl != null &&
+                                          order.paymongoCheckoutUrl!.isNotEmpty)
+                                      ? order.paymongoCheckoutUrl!
+                                      : 'https://checkout.paymongo.com/${order.id}';
+
+                              Future<void> openCheckout() async {
+                                setPayCardState(() => isBusy = true);
+                                try {
+                                  var targetUrl =
+                                      order.paymongoCheckoutUrl ?? '';
+                                  if (isLiveConfigured &&
+                                      (targetUrl.isEmpty ||
+                                          checkoutId.isEmpty ||
+                                          checkoutId.startsWith('cs_test_'))) {
+                                    final session = await ref
+                                        .read(ordersProvider.notifier)
+                                        .createOrRefreshPayMongoSession(order);
+                                    targetUrl = session.checkoutUrl;
+                                    if (session.isSimulated &&
+                                        session.apiError != null &&
+                                        context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'PayMongo API error: ${session.apiError}',
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                  } else if (targetUrl.isEmpty) {
+                                    targetUrl = checkoutUrl;
+                                  }
+
+                                  final launched =
+                                      await openExternalUrl(targetUrl);
+                                  if (!launched && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Allow popups or scan the QR code to open PayMongo Checkout.',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
                                       ),
+                                    );
+                                  }
+                                } finally {
+                                  if (context.mounted) {
+                                    setPayCardState(() => isBusy = false);
+                                  }
+                                }
+                              }
+
+                              Future<void> verifyStatus() async {
+                                setPayCardState(() => isBusy = true);
+                                try {
+                                  final status = await ref
+                                      .read(ordersProvider.notifier)
+                                      .verifyPayMongoPayment(
+                                        order.id,
+                                        checkoutId,
+                                      );
+                                  if (!context.mounted) return;
+                                  final message = switch (status) {
+                                    PaymentStatus.paid =>
+                                      'Payment verified via PayMongo!',
+                                    PaymentStatus.failed =>
+                                      'PayMongo reported this payment as failed or expired.',
+                                    _ =>
+                                      'Payment is still awaiting completion on PayMongo.',
+                                  };
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(message),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                } finally {
+                                  if (context.mounted) {
+                                    setPayCardState(() => isBusy = false);
+                                  }
+                                }
+                              }
+
+                              return Container(
+                                padding: const EdgeInsets.all(18),
+                                margin: const EdgeInsets.only(bottom: 16),
+                                decoration: BoxDecoration(
+                                  color: cardBg,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color:
+                                        AppColors.warn.withValues(alpha: 0.45),
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.2 : 0.05,
+                                      ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 14),
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: QrImageView(
-                                    data: (order.paymongoCheckoutUrl != null &&
-                                            order.paymongoCheckoutUrl!
-                                                .isNotEmpty)
-                                        ? order.paymongoCheckoutUrl!
-                                        : 'https://checkout.paymongo.com/${order.id}',
-                                    version: QrVersions.auto,
-                                    size: 180.0,
-                                  ),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(
+                                          Icons.qr_code_2_rounded,
+                                          color: AppColors.warn,
+                                          size: 22,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Scan QR to Pay via ${order.payment.label}',
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                            color: inkCol,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: QrImageView(
+                                        data: checkoutUrl,
+                                        version: QrVersions.auto,
+                                        size: 180.0,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      isLiveConfigured
+                                          ? 'Continue to hosted PayMongo Checkout:'
+                                          : 'Or authorize payment directly:',
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 12,
+                                        color: muteCol,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (isLiveConfigured) ...[
+                                      BrandButton(
+                                        label: 'Open PayMongo Checkout',
+                                        trailing: peso(order.total),
+                                        isLoading: isBusy,
+                                        onPressed: isBusy ? null : openCheckout,
+                                      ),
+                                      if (isLiveSession) ...[
+                                        const SizedBox(height: 10),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: GhostButton(
+                                            label: 'Verify PayMongo Status',
+                                            icon: Icons.verified_rounded,
+                                            onPressed:
+                                                isBusy ? null : verifyStatus,
+                                          ),
+                                        ),
+                                      ],
+                                    ] else ...[
+                                      BrandButton(
+                                        label: 'PAY',
+                                        trailing: peso(order.total),
+                                        onPressed: () {
+                                          ref
+                                              .read(ordersProvider.notifier)
+                                              .completePayMongoPayment(
+                                                order.id,
+                                              );
+                                        },
+                                      ),
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: GhostButton(
+                                          label: 'Open PayMongo Checkout',
+                                          icon: Icons.open_in_new_rounded,
+                                          onPressed:
+                                              isBusy ? null : openCheckout,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Or authorize payment directly:',
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 12,
-                                    color: muteCol,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                BrandButton(
-                                  label: 'PAY',
-                                  trailing: peso(order.total),
-                                  onPressed: () {
-                                    ref
-                                        .read(ordersProvider.notifier)
-                                        .completePayMongoPayment(order.id);
-                                  },
-                                ),
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ],
 
@@ -956,8 +1092,37 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                 ],
                               ),
                               const SizedBox(height: 14),
+                              if ((ReceiptEmailService.sentRecipientFor(
+                                            order.id,
+                                          ) ??
+                                          order.userEmail ??
+                                          '')
+                                      .trim()
+                                  .isNotEmpty) ...[
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.mark_email_read_outlined,
+                                      size: 16,
+                                      color: AppColors.ok,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Receipt email: ${ReceiptEmailService.sentRecipientFor(order.id) ?? order.userEmail!.trim()}',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.ok,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                              ],
                               GhostButton(
-                                label: 'View Official Receipt',
+                                label: 'View / Email Receipt',
                                 icon: Icons.receipt_long_outlined,
                                 onPressed: () =>
                                     context.go('/order-receipt/${order.id}'),

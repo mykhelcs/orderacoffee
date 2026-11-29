@@ -124,12 +124,19 @@ class OrderHistoryScreen extends ConsumerWidget {
         'Dine-In • ${firstActive?.tableNo ?? 'Open Seating'}',
       _ => 'Estimated Delivery: 15–20 mins',
     };
-    final bannerSubtitle = switch (firstActive?.type) {
-      OrderType.pickup =>
-        '${firstActive?.branchName ?? 'CafeGO Cebu'} • Tap to track',
-      OrderType.dineIn =>
-        '${firstActive?.branchName ?? 'CafeGO Cebu'} • Tap to track',
-      _ => 'Your order is on the way! Tap to track',
+    final bannerSubtitle = switch (firstActive?.status) {
+      OrderStatus.received => firstActive?.paymentStatus == PaymentStatus.paid
+          ? 'Order placed — waiting for staff to prepare • Tap to track'
+          : 'Awaiting payment confirmation • Tap to track',
+      OrderStatus.preparing => 'Barista is preparing your order • Tap to track',
+      OrderStatus.ready => switch (firstActive?.type) {
+          OrderType.pickup =>
+            'Ready for pickup at ${firstActive?.branchName ?? 'CafeGO Cebu'}!',
+          OrderType.dineIn =>
+            'Ready to serve at ${firstActive?.tableNo ?? 'your table'}!',
+          _ => 'Your order is on the way! Tap to track',
+        },
+      _ => '${firstActive?.branchName ?? 'CafeGO Cebu'} • Tap to track',
     };
 
     return ListView(
