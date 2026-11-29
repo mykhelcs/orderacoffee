@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
+import '../auth/auth_provider.dart';
 
 // ─── Production Repository & Service Providers ───────────────────────────────
 
@@ -104,12 +105,13 @@ class OrdersState {
 }
 
 class OrdersNotifier extends StateNotifier<OrdersState> {
-  OrdersNotifier(this._repo, [PayMongoService? paymongo])
+  OrdersNotifier(this._repo, [PayMongoService? paymongo, this._ref])
       : _paymongo = paymongo ?? PayMongoService(),
         super(const OrdersState());
 
   final OrderRepository _repo;
   final PayMongoService _paymongo;
+  final Ref? _ref;
 
   void selectTrackingOrder(String orderId) {
     state = state.copyWith(trackingOrderId: orderId);
@@ -158,6 +160,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           branchLng: draft.branchLng,
           deliveryLat: draft.deliveryLat,
           deliveryLng: draft.deliveryLng,
+          pickupTime: draft.pickupTime,
+          serveware: draft.serveware,
         );
       }
 
@@ -196,12 +200,67 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     );
   }
 
+  Future<PaymentStatus> verifyPayMongoPayment(
+    String orderId,
+    String checkoutSessionId,
+  ) async {
+    final status =
+        await _paymongo.retrieveCheckoutSessionStatus(checkoutSessionId);
+    if (status == PaymentStatus.paid) {
+      await _repo.updatePaymentStatus(
+        orderId,
+        PaymentStatus.paid,
+        paymongoPaymentId: 'pm_${checkoutSessionId.replaceAll('cs_', '')}',
+      );
+    } else if (status == PaymentStatus.failed) {
+      await _repo.updatePaymentStatus(orderId, PaymentStatus.failed);
+    }
+    return status;
+  }
+
   Future<void> advanceStatus(String orderId, OrderStatus next) async {
+    Order? existing;
+    if (next == OrderStatus.completed && _ref != null) {
+      try {
+        existing = await _repo.getOrder(orderId);
+      } catch (_) {}
+    }
+
     await _repo.advanceStatus(orderId, next);
+
+    if (next == OrderStatus.completed &&
+        existing != null &&
+        !existing.stampEarned &&
+        _ref != null) {
+      await _ref.read(authProvider.notifier).syncOrderStampDelta(
+            1,
+            targetUserId: existing.userId,
+          );
+    }
   }
 
   Future<void> cancelOrder(String orderId) async {
+    Order? existing;
+    if (_ref != null) {
+      try {
+        existing = await _repo.getOrder(orderId);
+      } catch (_) {}
+    }
+
     await _repo.cancelOrder(orderId);
+
+    if (existing != null && _ref != null) {
+      final delta = (existing.stampEarned ? -1 : 0) +
+          ((existing.discount > 0 || (existing.rewardCode ?? '').isNotEmpty)
+              ? 8
+              : 0);
+      if (delta != 0) {
+        await _ref.read(authProvider.notifier).syncOrderStampDelta(
+              delta,
+              targetUserId: existing.userId,
+            );
+      }
+    }
   }
 
   Future<void> updateRiderLocation(
@@ -218,5 +277,6 @@ final ordersProvider =
   return OrdersNotifier(
     ref.watch(orderRepositoryProvider),
     ref.watch(paymongoServiceProvider),
+    ref,
   );
 });

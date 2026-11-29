@@ -287,20 +287,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
                   UserAddress(
                     id: 'addr-home',
                     label: 'Home',
-                    line1: 'Unit 12B One Serendra, 11th Ave',
-                    city: 'Taguig City',
+                    line1: 'Avida Towers Riala, Cebu IT Park',
+                    city: 'Cebu City',
                     notes: 'Lobby concierge drop-off',
-                    lat: 14.5489,
-                    lng: 121.0548,
+                    lat: 10.3304,
+                    lng: 123.9064,
                   ),
                   UserAddress(
                     id: 'addr-office',
                     label: 'Office',
-                    line1: 'Ayala Tower One, Ayala Ave',
-                    city: 'Makati City',
+                    line1: 'Cebu Business Park, Ayala Center',
+                    city: 'Cebu City',
                     notes: 'Call upon arrival at reception',
-                    lat: 14.5547,
-                    lng: 121.0244,
+                    lat: 10.3173,
+                    lng: 123.9058,
                   ),
                 ],
           isEmailVerified: true,
@@ -689,6 +689,67 @@ class AuthNotifier extends StateNotifier<AuthState> {
         await repo.earnStamp(currentProfile.uid);
       } catch (_) {}
     }
+  }
+
+  /// Retracts [count] stamp(s) from the current user's profile (clamped to >= 0).
+  Future<void> retractStamp({int count = 1}) async {
+    final currentProfile = state.profile;
+    if (currentProfile == null || count <= 0) return;
+
+    final nextStamps = (currentProfile.stamps - count).clamp(0, 1 << 30);
+    state = state.copyWith(
+      profile: currentProfile.copyWith(stamps: nextStamps),
+    );
+
+    if (!currentProfile.uid.startsWith('preview-')) {
+      try {
+        final repo = _loyaltyRepo ?? LoyaltyRepository();
+        await repo.retractStamp(currentProfile.uid, count: count);
+      } catch (_) {}
+    }
+  }
+
+  /// Updates in-memory stamp balance for [targetUserId] after an order lifecycle
+  /// transition (completion or cancellation) whose Firestore stamp write was
+  /// already performed atomically by [OrderRepository].
+  Future<void> syncOrderStampDelta(
+    int delta, {
+    required String targetUserId,
+  }) async {
+    final currentProfile = state.profile;
+    if (currentProfile == null ||
+        delta == 0 ||
+        currentProfile.uid != targetUserId) {
+      return;
+    }
+
+    final nextStamps = (currentProfile.stamps + delta).clamp(0, 1 << 30);
+    state = state.copyWith(
+      profile: currentProfile.copyWith(stamps: nextStamps),
+    );
+
+    if (delta > 0 &&
+        (nextStamps == 4 || (nextStamps > 0 && nextStamps % 8 == 0))) {
+      try {
+        await NotificationService.showLoyaltyMilestoneNotification(
+          stamps: nextStamps,
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Re-fetches the user's Firestore profile to keep stamps/addresses fresh.
+  Future<void> refreshProfile() async {
+    final currentProfile = state.profile;
+    if (currentProfile == null || currentProfile.uid.startsWith('preview-')) {
+      return;
+    }
+    try {
+      final fresh = await _userRepo.getProfile(currentProfile.uid);
+      if (mounted) {
+        state = state.copyWith(profile: fresh);
+      }
+    } catch (_) {}
   }
 
   Future<String> redeemStamps() async {

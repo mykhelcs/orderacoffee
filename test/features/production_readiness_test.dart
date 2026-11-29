@@ -127,19 +127,20 @@ void main() {
   });
 
   group('Geolocation & Live Order Map Routing Tests', () {
-    test('kCafeBranches provides 4 branches with coordinates', () {
+    test('kCafeBranches provides 4 Cebu branches with coordinates', () {
       expect(kCafeBranches.length, 4);
-      final bgc = LocationService.findBranch('bgc');
-      expect(bgc.name, contains('BGC'));
+      final itPark = LocationService.findBranch('itpark');
+      expect(itPark.name, contains('IT Park'));
+      expect(itPark.city, 'Cebu City');
     });
 
-    test('Distance, ETA, and route waypoint interpolation work accurately', () {
-      const origin = LatLng(14.5505, 121.0514); // BGC
-      const dest = LatLng(14.5568, 121.0235); // Makati
+    test('Distance, ETA, and route waypoint interpolation work accurately in Cebu', () {
+      const origin = LatLng(10.3304, 123.9064); // Cebu IT Park
+      const dest = LatLng(10.3103, 123.8936); // Fuente Osmena
 
       final km = LocationService.computeDistanceKm(origin, dest);
       expect(km, greaterThan(2.0));
-      expect(km, lessThan(5.0));
+      expect(km, lessThan(4.0));
 
       final eta = LocationService.computeEtaMinutes(origin, dest);
       expect(eta, greaterThanOrEqualTo(5));

@@ -22,10 +22,17 @@ final allUsersStreamProvider = StreamProvider<List<UserProfile>>((ref) {
 });
 
 final completedTodayProvider = FutureProvider<List<Order>>((ref) async {
-  // Watch live queue so completedToday refreshes whenever an order completes
-  ref.watch(liveQueueStreamProvider);
+  // Derive from allOrdersStreamProvider so completed/cancelled updates reflect immediately
+  final allOrders = ref.watch(allOrdersStreamProvider).valueOrNull;
   final now = DateTime.now();
   final startOfDay = DateTime(now.year, now.month, now.day);
+  if (allOrders != null) {
+    return allOrders.where((o) {
+      if (o.status != OrderStatus.completed) return false;
+      final ts = o.updatedAt ?? o.createdAt ?? now;
+      return !ts.isBefore(startOfDay);
+    }).toList();
+  }
   return ref.watch(orderRepositoryProvider).getCompletedToday(startOfDay);
 });
 
@@ -75,13 +82,22 @@ class AdminNotifier {
   final Ref _ref;
 
   Future<void> advanceOrder(String orderId, OrderStatus next) async {
-    await _ref.read(orderRepositoryProvider).advanceStatus(orderId, next);
+    await _ref.read(ordersProvider.notifier).advanceStatus(orderId, next);
     _ref.invalidate(completedTodayProvider);
     _ref.invalidate(topSellingItemsProvider);
   }
 
+  Future<void> markOrderPaid(String orderId) async {
+    final adminUid = _ref.read(authProvider).profile?.uid;
+    await _ref
+        .read(orderRepositoryProvider)
+        .markPaymentPaid(orderId, handledBy: adminUid);
+  }
+
   Future<void> cancelOrder(String orderId) async {
-    await _ref.read(orderRepositoryProvider).cancelOrder(orderId);
+    await _ref.read(orderRepositoryProvider).cancelOrderAsStaff(orderId);
+    _ref.invalidate(completedTodayProvider);
+    _ref.invalidate(topSellingItemsProvider);
   }
 
   Future<void> assignDriver(

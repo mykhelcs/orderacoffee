@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/backend/models/cart_line.dart';
+import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
 import 'package:orderacoffee/frontend/widgets/order_card.dart';
 import '../auth/auth_provider.dart';
@@ -26,16 +27,20 @@ class OrderHistoryScreen extends ConsumerWidget {
     final user = ref.watch(authProvider).profile;
     final uid = user?.uid ?? '';
 
-    final activeOrders =
-        ref.watch(activeOrdersStreamProvider(uid)).valueOrNull ?? [];
-    final historyOrders =
-        ref.watch(orderHistoryStreamProvider(uid)).valueOrNull ?? [];
-    final menuItems =
-        ref.watch(menuStreamProvider).valueOrNull ?? [];
+    final activeAsync = ref.watch(activeOrdersStreamProvider(uid));
+    final historyAsync = ref.watch(orderHistoryStreamProvider(uid));
+    final activeOrders = activeAsync.valueOrNull ?? [];
+    final historyOrders = historyAsync.valueOrNull ?? [];
+    final menuItems = ref.watch(menuStreamProvider).valueOrNull ?? [];
 
-    final allOrders = [...activeOrders, ...historyOrders];
+    if (activeAsync.isLoading &&
+        historyAsync.isLoading &&
+        !activeAsync.hasValue &&
+        !historyAsync.hasValue) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-    if (allOrders.isEmpty) {
+    if (activeOrders.isEmpty && historyOrders.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(48),
@@ -70,6 +75,63 @@ class OrderHistoryScreen extends ConsumerWidget {
       );
     }
 
+    void handleReorder(Order order) {
+      int addedCount = 0;
+      final cartNotifier = ref.read(cartProvider.notifier);
+
+      for (final item in order.items) {
+        final menuItem = menuItems
+            .where((m) => m.id == item.itemId || m.name == item.name)
+            .firstOrNull;
+
+        if (menuItem != null && menuItem.isAvailable) {
+          cartNotifier.addLine(
+            menuItem,
+            CartCustomizations.fromMap(item.customizations),
+            item.qty,
+            note: item.note,
+          );
+          addedCount++;
+        }
+      }
+
+      if (addedCount > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Added to cart with your saved customizations!'),
+          ),
+        );
+        context.go('/cart');
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Those items are sold out right now.'),
+          ),
+        );
+      }
+    }
+
+    final firstActive = activeOrders.isNotEmpty ? activeOrders.first : null;
+    final bannerIcon = switch (firstActive?.type) {
+      OrderType.pickup => Icons.store_mall_directory_rounded,
+      OrderType.dineIn => Icons.table_restaurant_rounded,
+      _ => Icons.delivery_dining_rounded,
+    };
+    final bannerTitle = switch (firstActive?.type) {
+      OrderType.pickup =>
+        'Pickup • ${firstActive?.pickupTime ?? 'ASAP (10–15 mins)'}',
+      OrderType.dineIn =>
+        'Dine-In • ${firstActive?.tableNo ?? 'Open Seating'}',
+      _ => 'Estimated Delivery: 15–20 mins',
+    };
+    final bannerSubtitle = switch (firstActive?.type) {
+      OrderType.pickup =>
+        '${firstActive?.branchName ?? 'CafeGO Cebu'} • Tap to track',
+      OrderType.dineIn =>
+        '${firstActive?.branchName ?? 'CafeGO Cebu'} • Tap to track',
+      _ => 'Your order is on the way! Tap to track',
+    };
+
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       children: [
@@ -83,10 +145,10 @@ class OrderHistoryScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 14),
 
-        // Prominent Active Order Tracking Card (Picture 3 Reference flow)
-        if (activeOrders.isNotEmpty) ...[
+        // Prominent Active Order Tracking Card
+        if (firstActive != null) ...[
           GestureDetector(
-            onTap: () => context.go('/order/${activeOrders.first.id}'),
+            onTap: () => context.go('/order/${firstActive.id}'),
             child: Container(
               margin: const EdgeInsets.only(bottom: 16),
               padding: const EdgeInsets.all(18),
@@ -116,9 +178,9 @@ class OrderHistoryScreen extends ConsumerWidget {
                       color: const Color(0xFFD49755),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(
-                      Icons.delivery_dining_rounded,
-                      color: Color(0xFF1E1410),
+                    child: Icon(
+                      bannerIcon,
+                      color: const Color(0xFF1E1410),
                       size: 28,
                     ),
                   ),
@@ -128,7 +190,7 @@ class OrderHistoryScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Estimated Delivery: 15–20 mins',
+                          bannerTitle,
                           style: GoogleFonts.figtree(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -137,7 +199,7 @@ class OrderHistoryScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Your order is on the way! Tap to track',
+                          bannerSubtitle,
                           style: GoogleFonts.figtree(
                             fontSize: 12,
                             color: const Color(0xFFD4C8C2),
@@ -157,48 +219,46 @@ class OrderHistoryScreen extends ConsumerWidget {
           ),
         ],
 
-        ...allOrders.map((order) {
-          return OrderCard(
-            order: order,
-            onTrack: () => context.go('/order/${order.id}'),
-            onReorder: () {
-              int addedCount = 0;
-              final cartNotifier = ref.read(cartProvider.notifier);
+        if (activeOrders.isNotEmpty) ...[
+          Text(
+            'Active Orders (${activeOrders.length})',
+            style: GoogleFonts.figtree(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: muteCol,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...activeOrders.map((order) {
+            return OrderCard(
+              order: order,
+              onTap: () => context.go('/order-receipt/${order.id}'),
+              onTrack: () => context.go('/order/${order.id}'),
+              onReorder: () => handleReorder(order),
+            );
+          }),
+          const SizedBox(height: 12),
+        ],
 
-              for (final item in order.items) {
-                final menuItem = menuItems
-                    .where((m) => m.id == item.itemId || m.name == item.name)
-                    .firstOrNull;
-
-                if (menuItem != null && menuItem.isAvailable) {
-                  cartNotifier.addLine(
-                    menuItem,
-                    CartCustomizations.fromMap(item.customizations),
-                    item.qty,
-                    note: item.note,
-                  );
-                  addedCount++;
-                }
-              }
-
-              if (addedCount > 0) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content:
-                        Text('Added to cart with your saved customizations!'),
-                  ),
-                );
-                context.go('/cart');
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Those items are sold out right now.'),
-                  ),
-                );
-              }
-            },
-          );
-        }),
+        if (historyOrders.isNotEmpty) ...[
+          Text(
+            'Order History (${historyOrders.length})',
+            style: GoogleFonts.figtree(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: muteCol,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...historyOrders.map((order) {
+            return OrderCard(
+              order: order,
+              onTap: () => context.go('/order-receipt/${order.id}'),
+              onTrack: () => context.go('/order/${order.id}'),
+              onReorder: () => handleReorder(order),
+            );
+          }),
+        ],
       ],
     );
   }

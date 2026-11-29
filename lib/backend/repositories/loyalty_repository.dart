@@ -26,6 +26,23 @@ class LoyaltyRepository {
     }
   }
 
+  /// Retracts earned stamp(s) when a credited order is cancelled, clamped to >= 0.
+  Future<void> retractStamp(String uid, {int count = 1}) async {
+    if (count <= 0 || uid.isEmpty) return;
+    final userRef = _usersCol.doc(uid);
+    try {
+      await firestore.runTransaction<void>((transaction) async {
+        final snapshot = await transaction.get(userRef);
+        if (!snapshot.exists) return;
+        final current = (snapshot.data()?['stamps'] as num?)?.toInt() ?? 0;
+        final next = (current - count).clamp(0, 1 << 30);
+        transaction.update(userRef, {'stamps': next});
+      });
+    } catch (e) {
+      throw ValidationFailure('Failed to retract stamp: $e');
+    }
+  }
+
   /// Refunds previously deducted stamps if checkout fails after redemption.
   Future<void> refundStamps(String uid, {int count = 8}) async {
     if (count <= 0) return;

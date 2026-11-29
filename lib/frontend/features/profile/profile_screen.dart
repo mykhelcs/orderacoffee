@@ -473,7 +473,7 @@ class ProfileScreen extends ConsumerWidget {
                                   ? 'Home'
                                   : labelCtrl.text.trim(),
                               line1: line,
-                              city: 'Metro Manila',
+                              city: 'Cebu City',
                               lat: pinnedCoords.latitude,
                               lng: pinnedCoords.longitude,
                             );

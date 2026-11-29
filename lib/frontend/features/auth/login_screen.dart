@@ -745,11 +745,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               child: TextField(
                 controller: resetEmailController,
                 keyboardType: TextInputType.emailAddress,
+                cursorColor: const Color(0xFF2C2223),
                 style: const TextStyle(color: Color(0xFF2C2223)),
                 decoration: const InputDecoration(
+                  filled: false,
+                  fillColor: Colors.transparent,
                   hintText: 'Enter your email',
                   hintStyle: TextStyle(color: Color(0xFF6E5D5E)),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                   contentPadding:
                       EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                 ),
@@ -1008,12 +1013,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                       horizontal: 22, vertical: 2),
                                   child: TextFormField(
                                     controller: _nameController,
+                                    cursorColor: textDarkColor,
                                     style: GoogleFonts.figtree(
                                       color: textDarkColor,
                                       fontSize: 15,
                                       fontWeight: FontWeight.w500,
                                     ),
                                     decoration: InputDecoration(
+                                      filled: false,
+                                      fillColor: Colors.transparent,
                                       hintText: 'e.g. Maria Clara',
                                       labelText: 'Full Name',
                                       labelStyle: GoogleFonts.figtree(
@@ -1026,6 +1034,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                       border: InputBorder.none,
                                       enabledBorder: InputBorder.none,
                                       focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      focusedErrorBorder: InputBorder.none,
                                       contentPadding: const EdgeInsets.symmetric(
                                           vertical: 8),
                                     ),
@@ -1054,12 +1064,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           child: TextFormField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
+                            cursorColor: textDarkColor,
                             style: GoogleFonts.figtree(
                               color: textDarkColor,
                               fontSize: 15,
                               fontWeight: FontWeight.w500,
                             ),
                             decoration: InputDecoration(
+                              filled: false,
+                              fillColor: Colors.transparent,
                               hintText: isSignUpActive
                                   ? 'maria@coughfee.ph'
                                   : 'Email',
@@ -1073,6 +1086,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              focusedErrorBorder: InputBorder.none,
                               contentPadding:
                                   const EdgeInsets.symmetric(vertical: 8),
                             ),
@@ -1109,6 +1124,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                       horizontal: 16, vertical: 4),
                                   child: PhilippinePhoneField(
                                     controller: _phoneController,
+                                    textColor: textDarkColor,
+                                    hintColor: hintTextColor,
+                                    prefixColor: textDarkColor,
+                                    dividerColor: hintTextColor.withValues(alpha: 0.35),
+                                    filled: false,
                                   ),
                                 ),
                               ),
@@ -1127,12 +1147,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           child: TextFormField(
                             controller: _passwordController,
                             obscureText: _obscurePassword,
+                            cursorColor: textDarkColor,
                             style: GoogleFonts.figtree(
                               color: textDarkColor,
                               fontSize: 15,
                               fontWeight: FontWeight.w500,
                             ),
                             decoration: InputDecoration(
+                              filled: false,
+                              fillColor: Colors.transparent,
                               hintText: isSignUpActive
                                   ? 'At least 6 characters'
                                   : 'Password',
@@ -1146,6 +1169,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              focusedErrorBorder: InputBorder.none,
                               contentPadding:
                                   const EdgeInsets.symmetric(vertical: 8),
                               suffixIcon: IconButton(
@@ -1194,12 +1219,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                   child: TextFormField(
                                     controller: _confirmPasswordController,
                                     obscureText: _obscureConfirmPassword,
+                                    cursorColor: textDarkColor,
                                     style: GoogleFonts.figtree(
                                       color: textDarkColor,
                                       fontSize: 15,
                                       fontWeight: FontWeight.w500,
                                     ),
                                     decoration: InputDecoration(
+                                      filled: false,
+                                      fillColor: Colors.transparent,
                                       hintText: 'Re-enter your password',
                                       labelText: 'Confirm Password',
                                       labelStyle: GoogleFonts.figtree(
@@ -1212,6 +1240,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                       border: InputBorder.none,
                                       enabledBorder: InputBorder.none,
                                       focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      focusedErrorBorder: InputBorder.none,
                                       contentPadding: const EdgeInsets.symmetric(
                                           vertical: 8),
                                       suffixIcon: IconButton(

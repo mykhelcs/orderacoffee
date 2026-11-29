@@ -180,9 +180,10 @@ void main() {
         userName: 'Flow Test',
         items: [OrderItem(itemId: '1', name: 'Mocha', qty: 1, unitPrice: 130.0)],
         type: OrderType.pickup,
+        paymentStatus: PaymentStatus.paid,
       ));
 
-      // Valid: received -> preparing
+      // Valid: received -> preparing (when paid)
       await repository.advanceStatus(orderId, OrderStatus.preparing);
       var order = await repository.getOrder(orderId);
       expect(order.status, OrderStatus.preparing);
@@ -192,16 +193,80 @@ void main() {
       order = await repository.getOrder(orderId);
       expect(order.status, OrderStatus.ready);
 
-      // Valid: ready -> completed
+      // Valid: ready -> completed (awards stamp)
       await repository.advanceStatus(orderId, OrderStatus.completed);
       order = await repository.getOrder(orderId);
       expect(order.status, OrderStatus.completed);
+      expect(order.stampEarned, isTrue);
 
       // Invalid: completed cannot advance further
       expect(
         () => repository.advanceStatus(orderId, OrderStatus.preparing),
         throwsA(isA<OrderStateFailure>()),
       );
+    });
+
+    test('O8: advanceStatus blocks received -> preparing if order is unpaid', () async {
+      final orderId = await repository.placeOrder(const OrderDraft(
+        userId: 'unpaid_user',
+        userName: 'Unpaid Test',
+        items: [OrderItem(itemId: '1', name: 'Latte', qty: 1, unitPrice: 140.0)],
+        type: OrderType.pickup,
+        payment: PaymentMethod.counter,
+        paymentStatus: PaymentStatus.unpaid,
+      ));
+
+      await expectLater(
+        () => repository.advanceStatus(orderId, OrderStatus.preparing),
+        throwsA(isA<OrderStateFailure>()),
+      );
+
+      // Marking payment paid unlocks preparation
+      await repository.markPaymentPaid(orderId);
+      await repository.advanceStatus(orderId, OrderStatus.preparing);
+      final order = await repository.getOrder(orderId);
+      expect(order.status, OrderStatus.preparing);
+    });
+
+    test('O8: completing an order awards 1 user stamp and cancelling retracts/refunds stamps', () async {
+      await fakeFirestore.collection('users').doc('stamp_owner').set({
+        'name': 'Stamp Owner',
+        'stamps': 2,
+      });
+
+      final completedId = await repository.placeOrder(const OrderDraft(
+        userId: 'stamp_owner',
+        userName: 'Stamp Owner',
+        items: [OrderItem(itemId: '1', name: 'Latte', qty: 1, unitPrice: 140.0)],
+        type: OrderType.pickup,
+        paymentStatus: PaymentStatus.paid,
+      ));
+
+      // Before completion, stamps remain 2
+      var userDoc = await fakeFirestore.collection('users').doc('stamp_owner').get();
+      expect(userDoc.data()?['stamps'], 2);
+
+      await repository.advanceStatus(completedId, OrderStatus.preparing);
+      await repository.advanceStatus(completedId, OrderStatus.ready);
+      await repository.advanceStatus(completedId, OrderStatus.completed);
+
+      userDoc = await fakeFirestore.collection('users').doc('stamp_owner').get();
+      expect(userDoc.data()?['stamps'], 3);
+
+      // Cancelled order returns in watchHistory and never awards stamp
+      final cancelId = await repository.placeOrder(const OrderDraft(
+        userId: 'stamp_owner',
+        userName: 'Stamp Owner',
+        items: [OrderItem(itemId: '1', name: 'Espresso', qty: 1, unitPrice: 110.0)],
+        type: OrderType.pickup,
+      ));
+      await repository.cancelOrder(cancelId);
+
+      userDoc = await fakeFirestore.collection('users').doc('stamp_owner').get();
+      expect(userDoc.data()?['stamps'], 3);
+
+      final history = await repository.watchHistory('stamp_owner').first;
+      expect(history.map((o) => o.id), containsAll([completedId, cancelId]));
     });
 
     test('O8: advanceStatus rejects invalid status jumps (e.g. received -> completed)', () async {
@@ -266,7 +331,8 @@ void main() {
         userName: 'Done User',
         items: [OrderItem(itemId: '1', name: 'Mocha', qty: 1, unitPrice: 150.0)],
         type: OrderType.delivery,
-        address: 'Ayala Ave',
+        address: 'Cebu Business Park',
+        paymentStatus: PaymentStatus.paid,
       ));
       final cancelledId = await repository.placeOrder(const OrderDraft(
         userId: 'u3',

@@ -19,6 +19,11 @@ class PhilippinePhoneField extends StatefulWidget {
     this.onSaved,
     this.textInputAction = TextInputAction.next,
     this.focusNode,
+    this.textColor,
+    this.hintColor,
+    this.prefixColor,
+    this.dividerColor,
+    this.filled,
   });
 
   final TextEditingController controller;
@@ -27,6 +32,11 @@ class PhilippinePhoneField extends StatefulWidget {
   final FormFieldSetter<String>? onSaved;
   final TextInputAction textInputAction;
   final FocusNode? focusNode;
+  final Color? textColor;
+  final Color? hintColor;
+  final Color? prefixColor;
+  final Color? dividerColor;
+  final bool? filled;
 
   @override
   State<PhilippinePhoneField> createState() => _PhilippinePhoneFieldState();
@@ -84,9 +94,10 @@ class _PhilippinePhoneFieldState extends State<PhilippinePhoneField>
     final isDark = theme.brightness == Brightness.dark;
 
     final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
-    final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
-    final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
-    final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
+    final lineCol = widget.dividerColor ?? (isDark ? AppColors.lineDark : AppColors.lineLight);
+    final inkCol = widget.textColor ?? (isDark ? AppColors.inkDark : AppColors.inkLight);
+    final muteCol = widget.hintColor ?? (isDark ? AppColors.muteDark : AppColors.muteLight);
+    final prefixCol = widget.prefixColor ?? inkCol;
 
     return AnimatedBuilder(
       animation: _highlightAnimation,
@@ -98,7 +109,7 @@ class _PhilippinePhoneFieldState extends State<PhilippinePhoneField>
           highlightValue,
         )!;
         final iconCol = Color.lerp(muteCol, brandCol, highlightValue)!;
-        final prefixTextCol = Color.lerp(inkCol, brandCol, highlightValue)!;
+        final prefixTextCol = Color.lerp(prefixCol, brandCol, highlightValue)!;
         final dividerCol = Color.lerp(lineCol, brandCol, highlightValue)!;
 
         return TextFormField(
@@ -111,12 +122,20 @@ class _PhilippinePhoneFieldState extends State<PhilippinePhoneField>
           onChanged: widget.onChanged,
           onSaved: widget.onSaved,
           validator: widget.validator ?? _defaultValidator,
+          cursorColor: inkCol,
           style: GoogleFonts.figtree(
             fontSize: 15,
             fontWeight: FontWeight.w600,
             color: inkCol,
           ),
           decoration: InputDecoration(
+            filled: widget.filled,
+            fillColor: widget.filled == false ? Colors.transparent : null,
+            border: widget.filled == false ? InputBorder.none : null,
+            enabledBorder: widget.filled == false ? InputBorder.none : null,
+            focusedBorder: widget.filled == false ? InputBorder.none : null,
+            errorBorder: widget.filled == false ? InputBorder.none : null,
+            focusedErrorBorder: widget.filled == false ? InputBorder.none : null,
             hintText: '9XX XXX XXXX',
             hintStyle: GoogleFonts.figtree(
               color: muteCol.withValues(alpha: 0.6),

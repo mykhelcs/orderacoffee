@@ -230,7 +230,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
     ref.listen<AsyncValue<Order?>>(
         singleOrderStreamProvider(widget.orderId), (prev, next) {
-      _maybeScheduleRatingSheet(next.valueOrNull);
+      final prevStatus = prev?.valueOrNull?.status;
+      final nextOrder = next.valueOrNull;
+      if (nextOrder?.status == OrderStatus.completed &&
+          prevStatus != OrderStatus.completed) {
+        ref.read(authProvider.notifier).refreshProfile();
+      }
+      _maybeScheduleRatingSheet(nextOrder);
     });
 
     final orderAsync = ref.watch(singleOrderStreamProvider(widget.orderId));
@@ -500,7 +506,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                         ],
 
                         Text(
-                          'Estimated Delivery',
+                          order.type == OrderType.pickup
+                              ? 'Pickup Schedule'
+                              : order.type == OrderType.dineIn
+                                  ? 'Dine-In Service'
+                                  : 'Estimated Delivery',
                           style: GoogleFonts.figtree(
                             fontSize: 13,
                             color: muteCol,
@@ -509,7 +519,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '15–20 mins',
+                          order.type == OrderType.pickup
+                              ? (order.pickupTime ?? 'ASAP (10–15 mins)')
+                              : order.type == OrderType.dineIn
+                                  ? (order.tableNo ?? 'Open Seating')
+                                  : '15–20 mins',
                           style: GoogleFonts.figtree(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
@@ -519,20 +533,132 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Your order is on the way!',
+                          _statusSubtitle(order),
                           style: GoogleFonts.figtree(
                             fontSize: 14,
                             color: muteCol,
                           ),
                         ),
 
-                        // Scooter Courier Graphic
-                        const ScooterDeliveryGraphic(),
+                        // Mode-specific Visual Banner or Scooter Courier Graphic
+                        if (order.type == OrderType.delivery)
+                          const ScooterDeliveryGraphic()
+                        else
+                          Container(
+                            margin: const EdgeInsets.symmetric(vertical: 14),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: lineCol),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.crema.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    order.type == OrderType.pickup
+                                        ? Icons.store_mall_directory_rounded
+                                        : Icons.table_restaurant_rounded,
+                                    color: AppColors.crema,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        order.type == OrderType.pickup
+                                            ? 'Claim Code: ${_formatOrderCode(order.id).replaceFirst('Order ', '')}'
+                                            : 'Table: ${order.tableNo ?? 'Open Seating'}',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: inkCol,
+                                        ),
+                                      ),
+                                      Text(
+                                        order.type == OrderType.pickup
+                                            ? (order.branchName ?? 'CafeGO Cebu')
+                                            : (order.serveware ?? 'For Here (Mug / Glass)'),
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 12,
+                                          color: muteCol,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        if (order.type == OrderType.delivery &&
+                            (order.driverName ?? '').isNotEmpty) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: lineCol),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.crema.withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.two_wheeler_rounded,
+                                    color: AppColors.crema,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Rider: ${order.driverName}',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: inkCol,
+                                        ),
+                                      ),
+                                      Text(
+                                        (order.driverPhone ?? '').isNotEmpty
+                                            ? order.driverPhone!
+                                            : 'On assigned Cebu delivery route',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 12,
+                                          color: muteCol,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
 
                         const SizedBox(height: 6),
 
                         // 4-Stage Horizontal Status Stepper
                         _buildHorizontalStepper(
+                          orderType: order.type,
                           activeStepIndex: activeStepIndex,
                           brownAccent: brownAccent,
                           lightStepBg: lightStepBg,
@@ -829,6 +955,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 14),
+                              GhostButton(
+                                label: 'View Official Receipt',
+                                icon: Icons.receipt_long_outlined,
+                                onPressed: () =>
+                                    context.go('/order-receipt/${order.id}'),
+                              ),
                             ],
                           ),
                         ),
@@ -911,19 +1044,72 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     );
   }
 
+  String _statusSubtitle(Order order) {
+    if (order.status == OrderStatus.cancelled) {
+      return 'This order was cancelled.';
+    }
+    return switch (order.type) {
+      OrderType.pickup => switch (order.status) {
+          OrderStatus.received => order.paymentStatus == PaymentStatus.paid
+              ? 'Order confirmed! Baristas will brew this shortly.'
+              : 'Waiting for payment confirmation at counter or online.',
+          OrderStatus.preparing => 'Baristas are crafting your pickup order.',
+          OrderStatus.ready =>
+            'Ready at the pickup counter! Show ${_formatOrderCode(order.id)}.',
+          OrderStatus.completed => 'Picked up! Enjoy your daily comfort brew.',
+          OrderStatus.cancelled => 'This order was cancelled.',
+        },
+      OrderType.dineIn => switch (order.status) {
+          OrderStatus.received => order.paymentStatus == PaymentStatus.paid
+              ? 'Order confirmed for ${order.tableNo ?? 'Open Seating'}.'
+              : 'Please complete payment so baristas can start preparing.',
+          OrderStatus.preparing =>
+            'Crafting your order for ${order.tableNo ?? 'your table'}.',
+          OrderStatus.ready =>
+            'Ready to serve at ${order.tableNo ?? 'the counter'}!',
+          OrderStatus.completed => 'Served! Enjoy your CafeGO experience.',
+          OrderStatus.cancelled => 'This order was cancelled.',
+        },
+      OrderType.delivery => switch (order.status) {
+          OrderStatus.received => order.paymentStatus == PaymentStatus.paid
+              ? 'Order confirmed! Waiting for kitchen queue.'
+              : 'Awaiting payment confirmation before prep starts.',
+          OrderStatus.preparing => 'Baristas are carefully crafting your order.',
+          OrderStatus.ready => 'Your order is on the way!',
+          OrderStatus.completed => 'Delivered! Enjoy your coffee.',
+          OrderStatus.cancelled => 'This order was cancelled.',
+        },
+    };
+  }
+
   Widget _buildHorizontalStepper({
+    required OrderType orderType,
     required int activeStepIndex,
     required Color brownAccent,
     required Color lightStepBg,
     required Color inkCol,
     required Color muteCol,
   }) {
-    final steps = [
-      (label: 'Confirmed', icon: Icons.check),
-      (label: 'Preparing', icon: Icons.favorite_rounded),
-      (label: 'On the way', icon: Icons.favorite_border_rounded),
-      (label: 'Delivered', icon: Icons.check),
-    ];
+    final steps = switch (orderType) {
+      OrderType.pickup => [
+          (label: 'Confirmed', icon: Icons.check),
+          (label: 'Preparing', icon: Icons.coffee_maker_rounded),
+          (label: 'Ready', icon: Icons.storefront_rounded),
+          (label: 'Picked Up', icon: Icons.check),
+        ],
+      OrderType.dineIn => [
+          (label: 'Confirmed', icon: Icons.check),
+          (label: 'Preparing', icon: Icons.coffee_maker_rounded),
+          (label: 'Ready', icon: Icons.table_restaurant_rounded),
+          (label: 'Served', icon: Icons.check),
+        ],
+      OrderType.delivery => [
+          (label: 'Confirmed', icon: Icons.check),
+          (label: 'Preparing', icon: Icons.favorite_rounded),
+          (label: 'On the way', icon: Icons.favorite_border_rounded),
+          (label: 'Delivered', icon: Icons.check),
+        ],
+    };
 
     return Column(
       children: [

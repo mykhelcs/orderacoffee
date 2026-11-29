@@ -179,14 +179,18 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
           ),
           child: TextField(
             controller: _searchController,
-            onChanged: (q) =>
-                ref.read(menuFilterProvider.notifier).setQuery(q),
+            onChanged: (q) {
+              setState(() {});
+              ref.read(menuFilterProvider.notifier).setQuery(q);
+            },
             style: GoogleFonts.figtree(
               color: inkCol,
               fontSize: 15,
               fontWeight: FontWeight.w500,
             ),
             decoration: InputDecoration(
+              filled: false,
+              fillColor: Colors.transparent,
               hintText: 'Search handcrafted coffee & fresh bakery...',
               hintStyle: GoogleFonts.figtree(
                 color: muteCol.withValues(alpha: 0.85),
@@ -203,7 +207,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                   ? IconButton(
                       icon: Icon(Icons.clear, size: 18, color: muteCol),
                       onPressed: () {
-                        _searchController.clear();
+                        setState(() => _searchController.clear());
                         ref.read(menuFilterProvider.notifier).setQuery('');
                       },
                     )
@@ -211,6 +215,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             ),

@@ -213,6 +213,9 @@ class OrderDraft {
     this.driverName,
     this.driverPhone,
     this.driverStatus,
+    this.stampEarned = false,
+    this.pickupTime,
+    this.serveware,
   }) : _explicitSubtotal = subtotal;
 
   final String userId;
@@ -244,6 +247,9 @@ class OrderDraft {
   final String? driverName;
   final String? driverPhone;
   final String? driverStatus;
+  final bool stampEarned;
+  final String? pickupTime;
+  final String? serveware;
 
   /// Computes standard delivery fee: ₱ 45 for delivery under ₱ 500, free otherwise.
   static double computeDeliveryFee(OrderType type, double subtotal) {
@@ -318,6 +324,9 @@ class OrderDraft {
       if (driverName != null) 'driverName': driverName,
       if (driverPhone != null) 'driverPhone': driverPhone,
       if (driverStatus != null) 'driverStatus': driverStatus,
+      'stampEarned': stampEarned,
+      if (pickupTime != null && pickupTime!.isNotEmpty) 'pickupTime': pickupTime,
+      if (serveware != null && serveware!.isNotEmpty) 'serveware': serveware,
     };
   }
 }
@@ -356,6 +365,9 @@ class Order {
     this.driverName,
     this.driverPhone,
     this.driverStatus,
+    this.stampEarned = false,
+    this.pickupTime,
+    this.serveware,
     this.createdAt,
     this.updatedAt,
   });
@@ -392,6 +404,9 @@ class Order {
   final String? driverName;
   final String? driverPhone;
   final String? driverStatus;
+  final bool stampEarned;
+  final String? pickupTime;
+  final String? serveware;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -450,6 +465,9 @@ class Order {
       driverName: map['driverName'] as String?,
       driverPhone: map['driverPhone'] as String?,
       driverStatus: map['driverStatus'] as String?,
+      stampEarned: map['stampEarned'] as bool? ?? false,
+      pickupTime: map['pickupTime'] as String?,
+      serveware: map['serveware'] as String?,
       createdAt: parseDate(map['createdAt']),
       updatedAt: parseDate(map['updatedAt']),
     );
@@ -491,6 +509,9 @@ class Order {
       if (driverName != null) 'driverName': driverName,
       if (driverPhone != null) 'driverPhone': driverPhone,
       if (driverStatus != null) 'driverStatus': driverStatus,
+      'stampEarned': stampEarned,
+      if (pickupTime != null) 'pickupTime': pickupTime,
+      if (serveware != null) 'serveware': serveware,
       if (createdAt != null) 'createdAt': Timestamp.fromDate(createdAt!),
       if (updatedAt != null) 'updatedAt': Timestamp.fromDate(updatedAt!),
     };
@@ -529,6 +550,9 @@ class Order {
     String? driverName,
     String? driverPhone,
     String? driverStatus,
+    bool? stampEarned,
+    String? pickupTime,
+    String? serveware,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -565,6 +589,9 @@ class Order {
       driverName: driverName ?? this.driverName,
       driverPhone: driverPhone ?? this.driverPhone,
       driverStatus: driverStatus ?? this.driverStatus,
+      stampEarned: stampEarned ?? this.stampEarned,
+      pickupTime: pickupTime ?? this.pickupTime,
+      serveware: serveware ?? this.serveware,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -581,6 +608,7 @@ class Order {
           status == other.status &&
           paymentStatus == other.paymentStatus &&
           driverId == other.driverId &&
+          stampEarned == other.stampEarned &&
           riderLat == other.riderLat &&
           riderLng == other.riderLng;
 
@@ -591,6 +619,7 @@ class Order {
         total,
         status,
         paymentStatus,
+        stampEarned,
         riderLat,
         riderLng,
       );

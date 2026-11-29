@@ -50,9 +50,31 @@ void main() {
         deliveryFee: 45.0,
         total: 365.0,
         type: OrderType.delivery,
-        address: 'BGC High Street Unit 401',
+        address: 'Cebu IT Park Unit 401',
         status: OrderStatus.ready,
         payment: PaymentMethod.cash,
+        createdAt: DateTime.now(),
+      ),
+      Order(
+        id: 'ORD-DELIVERY-PREP',
+        userId: 'cust_10',
+        userName: 'Hidden Preparing Order',
+        items: const [
+          OrderItem(
+            itemId: 'item_latte',
+            name: 'Latte',
+            unitPrice: 140.0,
+            qty: 1,
+          ),
+        ],
+        subtotal: 140.0,
+        deliveryFee: 45.0,
+        total: 185.0,
+        type: OrderType.delivery,
+        address: 'Ayala Center Cebu',
+        status: OrderStatus.preparing,
+        payment: PaymentMethod.gcash,
+        paymentStatus: PaymentStatus.paid,
         createdAt: DateTime.now(),
       ),
     ];
@@ -79,9 +101,10 @@ void main() {
       expect(find.textContaining('Motorcycle • XYZ-7890 • ⭐ 4.8'), findsOneWidget);
       expect(find.text('Online'), findsOneWidget);
 
-      // Available Orders Pool
+      // Available Orders Pool shows ONLY ready orders, hiding preparing orders
       expect(find.text('Available Orders Pool (1)'), findsOneWidget);
       expect(find.text('Pia Wurtzbach'), findsOneWidget);
+      expect(find.text('Hidden Preparing Order'), findsNothing);
       expect(find.text('+₱45 Fee'), findsOneWidget);
       expect(find.text('Accept Delivery'), findsOneWidget);
     });
@@ -96,7 +119,7 @@ void main() {
 
       // Active view verification
       expect(find.text('ACTIVE DELIVERY IN PROGRESS'), findsOneWidget);
-      expect(find.textContaining('BGC High Street Unit 401'), findsWidgets);
+      expect(find.textContaining('Cebu IT Park Unit 401'), findsWidgets);
       expect(find.text('Call Customer'), findsOneWidget);
       expect(find.text('Advance GPS'), findsOneWidget);
       expect(find.textContaining('Complete & Collect'), findsOneWidget);
@@ -125,8 +148,9 @@ void main() {
           ),
         ],
         type: OrderType.delivery,
-        address: 'Ayala Ave',
+        address: 'Ayala Center Cebu',
         payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.paid,
         subtotal: 150.0,
         deliveryFee: 45.0,
       ));

@@ -12,7 +12,7 @@ class CafeBranch {
     required this.hours,
     required this.lat,
     required this.lng,
-    this.phone = '+63 2 8888 2233',
+    this.phone = '+63 32 888 2233',
   });
 
   final String id;
@@ -27,43 +27,43 @@ class CafeBranch {
   LatLng get coordinates => LatLng(lat, lng);
 }
 
-/// Official CafeGO Metro Manila flagship branches.
+/// Official CafeGO Cebu City flagship branches.
 const List<CafeBranch> kCafeBranches = [
   CafeBranch(
-    id: 'branch-bgc',
-    name: 'CafeGO BGC High Street',
-    address: 'Bonifacio High Street, 9th Ave, Taguig',
-    city: 'Taguig City',
+    id: 'branch-itpark',
+    name: 'CafeGO Cebu IT Park',
+    address: 'V. Padriga St, Cebu IT Park, Lahug, Cebu City',
+    city: 'Cebu City',
     hours: '6:30 AM – 11:00 PM Daily',
-    lat: 14.5505,
-    lng: 121.0514,
+    lat: 10.3304,
+    lng: 123.9064,
   ),
   CafeBranch(
-    id: 'branch-makati',
-    name: 'CafeGO Ayala Triangle',
-    address: 'Ayala Triangle Gardens, Paseo de Roxas, Makati',
-    city: 'Makati City',
+    id: 'branch-ayala-cebu',
+    name: 'CafeGO Ayala Center Cebu',
+    address: 'Cebu Business Park, Archbishop Reyes Ave, Cebu City',
+    city: 'Cebu City',
     hours: '6:00 AM – 10:30 PM Daily',
-    lat: 14.5568,
-    lng: 121.0234,
+    lat: 10.3173,
+    lng: 123.9058,
   ),
   CafeBranch(
-    id: 'branch-qc',
-    name: 'CafeGO Katipunan Roastery',
-    address: '318 Katipunan Ave, Loyola Heights, Quezon City',
-    city: 'Quezon City',
+    id: 'branch-fuente',
+    name: 'CafeGO Fuente Osmeña',
+    address: 'Fuente Osmeña Circle, Capitol Site, Cebu City',
+    city: 'Cebu City',
     hours: '7:00 AM – 11:00 PM Daily',
-    lat: 14.6416,
-    lng: 121.0747,
+    lat: 10.3103,
+    lng: 123.8936,
   ),
   CafeBranch(
-    id: 'branch-manila',
-    name: 'CafeGO Taft Malate',
-    address: '2401 Taft Ave, Malate, Manila',
-    city: 'Manila',
+    id: 'branch-srp',
+    name: 'CafeGO SM Seaside Cebu',
+    address: 'South Road Properties (SRP), Cebu City',
+    city: 'Cebu City',
     hours: '6:30 AM – 10:00 PM Daily',
-    lat: 14.5649,
-    lng: 120.9932,
+    lat: 10.2818,
+    lng: 123.8805,
   ),
 ];
 
@@ -73,8 +73,8 @@ class LocationService {
 
   static const Distance _distance = Distance();
 
-  /// Default Metro Manila fallback coordinates (Makati / BGC corridor).
-  static const LatLng defaultCustomerCoordinates = LatLng(14.5535, 121.0365);
+  /// Default Cebu City fallback coordinates (Cebu Business Park / IT Park corridor).
+  static const LatLng defaultCustomerCoordinates = LatLng(10.3235, 123.9050);
 
   /// Default CafeGO flagship branch.
   static CafeBranch get defaultBranch => kCafeBranches.first;

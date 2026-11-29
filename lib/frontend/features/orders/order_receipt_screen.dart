@@ -175,27 +175,51 @@ class OrderReceiptScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 24),
 
-                // Branch Info
-                if (order.branchName != null || order.branchId != null)
+                // Branch & Fulfillment Info
+                if (order.branchName != null ||
+                    order.branchId != null ||
+                    order.tableNo != null ||
+                    order.pickupTime != null ||
+                    order.address != null)
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Branch',
+                        'Fulfillment & Branch',
                         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                       ),
                       const SizedBox(height: 8),
+                      if (order.branchName != null || order.branchId != null)
+                        Text(
+                          order.branchName ?? order.branchId ?? '',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
                       Text(
-                        order.branchName ?? order.branchId ?? '',
-                        style: Theme.of(context).textTheme.bodyMedium,
+                        order.type == OrderType.dineIn
+                            ? 'Dine-In • ${order.tableNo ?? 'Open Seating'}${order.serveware != null ? ' (${order.serveware})' : ''}'
+                            : order.type == OrderType.pickup
+                                ? 'Pickup • ${order.pickupTime ?? 'ASAP'}'
+                                : 'Delivery • ${order.address ?? ''}',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 24),
                     ],
                   ),
 
-                // Action Button
+                // Action Buttons
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => context.go('/order/${order.id}'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Track Live Order'),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(

@@ -37,6 +37,7 @@ class AdminSalesChart extends StatelessWidget {
     double maxVal = 100.0;
 
     for (final order in orders) {
+      if (order.status == OrderStatus.cancelled) continue;
       final hour = order.createdAt?.hour ?? DateTime.now().hour;
       int idx = 0;
       if (hour < 10) {
@@ -201,6 +202,7 @@ class AdminCategoryDistributionChart extends StatelessWidget {
 
     double grandTotal = 0.0;
     for (final order in orders) {
+      if (order.status == OrderStatus.cancelled) continue;
       for (final item in order.items) {
         final cat = item.name.toLowerCase().contains('iced') ||
                 item.name.toLowerCase().contains('cold')
@@ -322,6 +324,7 @@ class AdminOrderStatusDistributionChart extends StatelessWidget {
     final preparingCount = orders.where((o) => o.status == OrderStatus.preparing).length;
     final readyCount = orders.where((o) => o.status == OrderStatus.ready).length;
     final completedCount = orders.where((o) => o.status == OrderStatus.completed).length;
+    final cancelledCount = orders.where((o) => o.status == OrderStatus.cancelled).length;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -345,12 +348,14 @@ class AdminOrderStatusDistributionChart extends StatelessWidget {
           Row(
             children: [
               _buildStatusPill('Received', receivedCount, const Color(0xFFD4A373)),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               _buildStatusPill('Preparing', preparingCount, const Color(0xFFE29578)),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               _buildStatusPill('Ready', readyCount, const Color(0xFF2A9D8F)),
-              const SizedBox(width: 8),
-              _buildStatusPill('Completed', completedCount, const Color(0xFF457B9D)),
+              const SizedBox(width: 6),
+              _buildStatusPill('Done', completedCount, const Color(0xFF457B9D)),
+              const SizedBox(width: 6),
+              _buildStatusPill('Cancelled', cancelledCount, AppColors.bad),
             ],
           ),
         ],

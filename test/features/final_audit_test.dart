@@ -223,6 +223,7 @@ void main() {
         total: 150,
         type: OrderType.pickup,
         payment: PaymentMethod.counter,
+        paymentStatus: PaymentStatus.paid,
         status: OrderStatus.received,
         createdAt: DateTime.now(),
       );
@@ -262,6 +263,7 @@ void main() {
         total: 150,
         type: OrderType.pickup,
         payment: PaymentMethod.counter,
+        paymentStatus: PaymentStatus.paid,
         status: OrderStatus.received,
         createdAt: DateTime.now(),
       );

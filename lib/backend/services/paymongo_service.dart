@@ -250,6 +250,63 @@ class PayMongoService {
     );
   }
 
+  /// Queries PayMongo's Checkout Session API (`GET /v1/checkout_sessions/{id}`)
+  /// to verify whether payment has completed (`paid`) or is still pending.
+  Future<PaymentStatus> retrieveCheckoutSessionStatus(String sessionId) async {
+    if (!PayMongoConfig.isConfigured ||
+        sessionId.isEmpty ||
+        sessionId.startsWith('cs_test_')) {
+      return PaymentStatus.pending;
+    }
+
+    try {
+      final basicAuth =
+          'Basic ${base64Encode(utf8.encode('${PayMongoConfig.secretKey}:'))}';
+      final response = await _httpClient.get(
+        Uri.parse('${PayMongoConfig.apiBaseUrl}/checkout_sessions/$sessionId'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': basicAuth,
+        },
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = decoded['data'] as Map<String, dynamic>? ?? {};
+        final attrs = data['attributes'] as Map<String, dynamic>? ?? {};
+
+        final payments = attrs['payments'] as List<dynamic>? ?? const [];
+        for (final p in payments) {
+          if (p is Map) {
+            final pAttrs = p['attributes'] as Map<String, dynamic>? ?? {};
+            final pStatus = (pAttrs['status'] as String? ?? '').toLowerCase();
+            if (pStatus == 'paid') {
+              return PaymentStatus.paid;
+            }
+            if (pStatus == 'failed') {
+              return PaymentStatus.failed;
+            }
+          }
+        }
+
+        final paymentIntent = attrs['payment_intent'] as Map<String, dynamic>?;
+        final piAttrs =
+            paymentIntent?['attributes'] as Map<String, dynamic>? ?? {};
+        final piStatus = (piAttrs['status'] as String? ?? '').toLowerCase();
+        if (piStatus == 'succeeded') {
+          return PaymentStatus.paid;
+        }
+        if (piStatus == 'awaiting_payment_method') {
+          return PaymentStatus.pending;
+        }
+      }
+    } catch (e) {
+      debugPrint('[PayMongo] Failed to retrieve checkout session status: $e');
+    }
+
+    return PaymentStatus.pending;
+  }
+
   /// Verifies the `Paymongo-Signature` HTTP header using HMAC-SHA256.
   /// Header format: `t=1614556800,te=test_sig_hex,li=live_sig_hex`
   static bool verifyWebhookSignature({

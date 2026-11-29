@@ -66,10 +66,10 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
         o.status != OrderStatus.completed &&
         o.status != OrderStatus.cancelled).firstOrNull;
 
-    // Available unassigned delivery orders
+    // Available unassigned delivery orders (shown only once kitchen marks Ready)
     final availableOrders = allOrders.where((o) =>
         o.type == OrderType.delivery &&
-        (o.status == OrderStatus.ready || o.status == OrderStatus.preparing) &&
+        o.status == OrderStatus.ready &&
         (o.driverId == null || o.driverId!.isEmpty)).toList();
 
     // Completed today deliveries
@@ -293,7 +293,8 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     Color muteCol,
     Color brandCol,
   ) {
-    final isCOD = order.payment == PaymentMethod.cash;
+    final isCOD = order.payment == PaymentMethod.cash &&
+        order.paymentStatus != PaymentStatus.paid;
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -488,7 +489,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
               'Looking for Delivery Orders...',
               style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
             ),
-            Text('New delivery tickets will appear here in real-time.', style: GoogleFonts.figtree(color: muteCol)),
+            Text('Ready delivery orders will appear here once prepared by the kitchen.', style: GoogleFonts.figtree(color: muteCol)),
           ],
         ),
       );

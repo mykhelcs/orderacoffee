@@ -8,6 +8,7 @@ import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/core/constants.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/admin/admin_provider.dart';
+import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
@@ -141,14 +142,18 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
 
     final allUsers = ref.watch(allUsersStreamProvider).valueOrNull ?? [];
     final drivers = allUsers.where((u) => u.isDriver).toList();
+    final liveOrder =
+        ref.watch(singleOrderStreamProvider(widget.order.id)).valueOrNull;
+    final activeOrder = liveOrder ?? _currentOrder;
+    _currentOrder = activeOrder;
 
-    final nextStatus = _getNextStatus(_currentOrder.status);
-    final dateStr = _currentOrder.createdAt != null
-        ? DateFormat('MMMM d, y • h:mm a').format(_currentOrder.createdAt!)
+    final nextStatus = _getNextStatus(activeOrder.status);
+    final dateStr = activeOrder.createdAt != null
+        ? DateFormat('MMMM d, y • h:mm a').format(activeOrder.createdAt!)
         : 'Recently placed';
 
-    final displayName = _currentOrder.userName.trim().isNotEmpty
-        ? _currentOrder.userName
+    final displayName = activeOrder.userName.trim().isNotEmpty
+        ? activeOrder.userName
         : 'Customer';
 
     return DraggableScrollableSheet(
@@ -505,18 +510,60 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (_currentOrder.paymentStatus != PaymentStatus.paid &&
+                          _currentOrder.status != OrderStatus.cancelled) ...[
+                        GhostButton(
+                          label: 'Mark Payment as Paid',
+                          icon: Icons.payments_outlined,
+                          onPressed: () async {
+                            await ref
+                                .read(adminProvider)
+                                .markOrderPaid(_currentOrder.id);
+                            if (mounted) {
+                              setState(() {
+                                _currentOrder = _currentOrder.copyWith(
+                                  paymentStatus: PaymentStatus.paid,
+                                );
+                              });
+                            }
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Order payment marked as PAID'),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       if (nextStatus != null)
                         BrandButton(
                           label: 'Advance to ${kOrderLabels[nextStatus.name] ?? nextStatus.name}',
                           onPressed: () async {
-                            await ref.read(adminProvider).advanceOrder(_currentOrder.id, nextStatus);
-                            setState(() {
-                              _currentOrder = _currentOrder.copyWith(status: nextStatus);
-                            });
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Order advanced to ${nextStatus.name}')),
-                              );
+                            try {
+                              await ref.read(adminProvider).advanceOrder(_currentOrder.id, nextStatus);
+                              if (mounted) {
+                                setState(() {
+                                  _currentOrder = _currentOrder.copyWith(
+                                    status: nextStatus,
+                                    paymentStatus: nextStatus == OrderStatus.completed
+                                        ? PaymentStatus.paid
+                                        : _currentOrder.paymentStatus,
+                                  );
+                                });
+                              }
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Order advanced to ${nextStatus.name}')),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$e')),
+                                );
+                              }
                             }
                           },
                         ),
@@ -567,6 +614,13 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                                   );
                                   if (confirm == true) {
                                     await ref.read(adminProvider).cancelOrder(_currentOrder.id);
+                                    if (mounted) {
+                                      setState(() {
+                                        _currentOrder = _currentOrder.copyWith(
+                                          status: OrderStatus.cancelled,
+                                        );
+                                      });
+                                    }
                                     if (context.mounted) {
                                       Navigator.pop(context);
                                     }

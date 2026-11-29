@@ -260,6 +260,11 @@ void main() {
         routes: [
           GoRoute(path: '/checkout', builder: (_, __) => const CheckoutScreen()),
           GoRoute(
+            path: '/order/:id',
+            builder: (_, __) =>
+                const Scaffold(body: Text('Order Tracking Screen')),
+          ),
+          GoRoute(
             path: '/order-receipt/:id',
             builder: (_, __) => const Scaffold(body: Text('Receipt Screen')),
           ),
@@ -286,7 +291,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(orderRepo.callCount, 1);
-      expect(find.text('Receipt Screen'), findsOneWidget);
+      expect(find.text('Order Tracking Screen'), findsOneWidget);
     });
   });
 }

@@ -55,7 +55,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     OrderStatus next,
   ) async {
     try {
-      await ref.read(orderRepositoryProvider).advanceStatus(orderId, next);
+      await ref.read(ordersProvider.notifier).advanceStatus(orderId, next);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -477,7 +477,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
                               // Order Type & Payment Info
                               Text(
-                                '${order.type == OrderType.dineIn ? 'Dine-In • Table ${order.tableNo ?? '-'}' : order.type == OrderType.delivery ? 'Delivery' : 'Pickup'} • ${order.payment.label} (${order.paymentStatus.name.toUpperCase()}) • ${peso(order.total)}',
+                                '${order.type == OrderType.dineIn ? 'Dine-In • ${order.tableNo == null ? '-' : (order.tableNo!.toLowerCase().contains('table') || order.tableNo == 'Open Seating' || order.tableNo == 'Bar Counter' || order.tableNo == 'Al Fresco' ? order.tableNo : 'Table ${order.tableNo}')}${order.serveware != null ? ' • ${order.serveware}' : ''}' : order.type == OrderType.delivery ? 'Delivery' : 'Pickup${order.pickupTime != null ? ' • ${order.pickupTime}' : ''}'} • ${order.payment.label} (${order.paymentStatus.name.toUpperCase()}) • ${peso(order.total)}',
                                 style: GoogleFonts.figtree(fontSize: 12.5, color: muteCol),
                               ),
                               const Divider(height: 16),
@@ -537,6 +537,46 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                               ],
                               const SizedBox(height: 12),
 
+                              if (order.status == OrderStatus.received &&
+                                  isUnpaid) ...[
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warn.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color:
+                                          AppColors.warn.withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.lock_clock_outlined,
+                                        size: 16,
+                                        color: AppColors.warn,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Awaiting Payment — Confirm payment before preparing',
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.warn,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+
                               // Contextual Action Buttons
                               Row(
                                 children: [
@@ -544,11 +584,27 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                     Expanded(
                                       child: BrandButton(
                                         label: 'Start Preparing',
-                                        onPressed: () => _advanceOrderStatus(
-                                          context,
-                                          order.id,
-                                          OrderStatus.preparing,
-                                        ),
+                                        onPressed: isUnpaid
+                                            ? () {
+                                                ScaffoldMessenger.of(context)
+                                                  ..removeCurrentSnackBar()
+                                                  ..showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        order.payment.isPayMongo
+                                                            ? 'Cannot prepare unpaid order. Awaiting ${order.payment.label} payment or collect cash.'
+                                                            : 'Cannot prepare unpaid order. Confirm payment via Receive Cash first.',
+                                                      ),
+                                                      backgroundColor:
+                                                          Colors.orange.shade800,
+                                                    ),
+                                                  );
+                                              }
+                                            : () => _advanceOrderStatus(
+                                                  context,
+                                                  order.id,
+                                                  OrderStatus.preparing,
+                                                ),
                                       ),
                                     ),
                                   if (order.status == OrderStatus.preparing)

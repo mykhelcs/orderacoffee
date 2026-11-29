@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/core/utils.dart';
@@ -24,10 +26,43 @@ class CheckoutScreen extends ConsumerStatefulWidget {
 }
 
 class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
+  static const List<String> _pickupSlots = [
+    'ASAP (10–15 mins)',
+    'In 20 mins',
+    'In 30 mins',
+    'In 45 mins',
+  ];
+
+  static const List<String> _tableOptions = [
+    'Open Seating',
+    'Table 1',
+    'Table 2',
+    'Table 3',
+    'Table 4',
+    'Table 5',
+    'Table 6',
+    'Bar Counter',
+    'Al Fresco',
+  ];
+
+  static const List<String> _servewareOptions = [
+    'For Here (Mug / Glass)',
+    'To-Go Cup',
+  ];
+
+  static const List<String> _deliveryQuickNotes = [
+    'Meet at lobby',
+    'Leave at guardhouse',
+    'Call upon arrival',
+  ];
+
   OrderType _selectedType = OrderType.pickup;
   PaymentMethod? _selectedPayment;
   CafeBranch _selectedBranch = kCafeBranches.first;
   LatLng _deliveryCoords = LocationService.defaultCustomerCoordinates;
+  String _selectedPickupTime = 'ASAP (10–15 mins)';
+  String _selectedTable = 'Open Seating';
+  String _selectedServeware = 'For Here (Mug / Glass)';
   bool _applyLoyaltyDiscount = false;
   String _orderNote = '';
   final _addressController = TextEditingController();
@@ -187,8 +222,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         userEmail: userEmail,
         items: orderItems,
         type: _selectedType,
-        tableNo:
-            _selectedType == OrderType.dineIn ? 'Dine-in (Open Seating)' : null,
+        tableNo: _selectedType == OrderType.dineIn ? _selectedTable : null,
         address: _selectedType == OrderType.delivery
             ? _addressController.text.trim()
             : null,
@@ -208,24 +242,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         deliveryLng: _selectedType == OrderType.delivery
             ? _deliveryCoords.longitude
             : null,
+        pickupTime:
+            _selectedType == OrderType.pickup ? _selectedPickupTime : null,
+        serveware:
+            _selectedType == OrderType.dineIn ? _selectedServeware : null,
       );
 
       final orderId = await ref.read(ordersProvider.notifier).placeOrder(draft);
       if (discount > 0) {
         ref.read(authProvider.notifier).clearActiveRewardCode();
       }
-      await ref.read(authProvider.notifier).earnStamp();
       ref.read(cartProvider.notifier).clear();
 
       if (!mounted) return;
-
-      if (paymentMethod == PaymentMethod.counter) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Order placed successfully!')),
-        );
-        context.go('/order-receipt/$orderId');
-        return;
-      }
 
       final paymongoSession = ref.read(ordersProvider).lastPaymongoSession;
       if (paymentMethod.isPayMongo && paymongoSession != null) {
@@ -268,174 +297,369 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     required PaymentMethod paymentMethod,
     required double amount,
   }) async {
+    final userPhone = ref.read(authProvider).profile?.phone ?? '';
+    final mobileCtrl = TextEditingController(text: userPhone);
+    final cardNameCtrl =
+        TextEditingController(text: ref.read(authProvider).profile?.name ?? '');
+    final cardNumCtrl = TextEditingController();
+    final cardExpCtrl = TextEditingController();
+    final cardCvcCtrl = TextEditingController();
+    bool isAuthorizing = false;
+    String? gatewayError;
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final theme = Theme.of(ctx);
-        final isDark = theme.brightness == Brightness.dark;
-        final cardBg = isDark ? AppColors.cardDark : Colors.white;
-        final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
-        final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
-        final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final theme = Theme.of(ctx);
+            final isDark = theme.brightness == Brightness.dark;
+            final cardBg = isDark ? AppColors.cardDark : Colors.white;
+            final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
+            final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
+            final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
 
-        return Container(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(28)),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.ok.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.verified_user_rounded,
+                                  color: AppColors.ok,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'PayMongo Checkout',
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                      color: inkCol,
+                                    ),
+                                  ),
+                                  Text(
+                                    session.isSimulated
+                                        ? 'Sandbox Gateway (${paymentMethod.label})'
+                                        : 'Live PayMongo (${paymentMethod.label})',
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 11.5,
+                                      color: muteCol,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: Icon(Icons.close_rounded, color: muteCol),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       Container(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppColors.ok.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: lineCol),
                         ),
-                        child: const Icon(
-                          Icons.verified_user_rounded,
-                          color: AppColors.ok,
-                          size: 20,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Method',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 13,
+                                    color: muteCol,
+                                  ),
+                                ),
+                                Text(
+                                  paymentMethod.label,
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: inkCol,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Amount Due',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 13,
+                                    color: muteCol,
+                                  ),
+                                ),
+                                Text(
+                                  peso(amount),
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: inkCol,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Session: ${session.id}',
+                              style: GoogleFonts.figtree(
+                                fontSize: 11.5,
+                                color: muteCol,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    session.checkoutUrl,
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 11,
+                                      color: muteCol,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Copy Checkout URL',
+                                  icon: Icon(
+                                    Icons.copy_rounded,
+                                    size: 16,
+                                    color: muteCol,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: session.checkoutUrl),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'PayMongo checkout URL copied!',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Complete Payment',
-                        style: GoogleFonts.figtree(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: inkCol,
+                      const SizedBox(height: 14),
+                      if (paymentMethod == PaymentMethod.card) ...[
+                        TextField(
+                          controller: cardNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Cardholder Name',
+                            prefixIcon: Icon(Icons.person_outline_rounded),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: cardNumCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Card Number (Visa / Mastercard)',
+                            hintText: '4242 •••• •••• 4242',
+                            prefixIcon: Icon(Icons.credit_card_rounded),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: cardExpCtrl,
+                                keyboardType: TextInputType.datetime,
+                                decoration: const InputDecoration(
+                                  labelText: 'MM/YY',
+                                  hintText: '12/28',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: cardCvcCtrl,
+                                keyboardType: TextInputType.number,
+                                obscureText: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'CVC',
+                                  hintText: '123',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: lineCol),
+                            ),
+                            child: QrImageView(
+                              data: session.checkoutUrl,
+                              version: QrVersions.auto,
+                              size: 136,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: mobileCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: InputDecoration(
+                            labelText: '${paymentMethod.label} Mobile Number',
+                            hintText: '+63 9XX XXX XXXX',
+                            prefixIcon: const Icon(Icons.phone_android_rounded),
+                          ),
+                        ),
+                      ],
+                      if (gatewayError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          gatewayError!,
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            color: AppColors.bad,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      if (!session.isSimulated && PayMongoConfig.isConfigured) ...[
+                        GhostButton(
+                          label: 'Verify Live PayMongo Status',
+                          icon: Icons.refresh_rounded,
+                          onPressed: isAuthorizing
+                              ? null
+                              : () async {
+                                  setSheetState(() {
+                                    isAuthorizing = true;
+                                    gatewayError = null;
+                                  });
+                                  final status = await ref
+                                      .read(ordersProvider.notifier)
+                                      .verifyPayMongoPayment(
+                                        orderId,
+                                        session.id,
+                                      );
+                                  if (!ctx.mounted) return;
+                                  setSheetState(() => isAuthorizing = false);
+                                  if (status == PaymentStatus.paid) {
+                                    Navigator.of(ctx).pop();
+                                  } else {
+                                    setSheetState(() {
+                                      gatewayError =
+                                          'Payment still ${status.name}. Complete the PayMongo link or authorize below.';
+                                    });
+                                  }
+                                },
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      BrandButton(
+                        label: 'Authorize Payment Now',
+                        trailing: peso(amount),
+                        isLoading: isAuthorizing,
+                        onPressed: isAuthorizing
+                            ? null
+                            : () async {
+                                if (paymentMethod == PaymentMethod.card &&
+                                    cardNumCtrl.text.trim().isNotEmpty &&
+                                    cardNumCtrl.text
+                                            .replaceAll(RegExp(r'\D'), '')
+                                            .length <
+                                        12) {
+                                  setSheetState(() {
+                                    gatewayError =
+                                        'Enter a valid card number or leave blank for sandbox test.';
+                                  });
+                                  return;
+                                }
+                                setSheetState(() => isAuthorizing = true);
+                                await ref
+                                    .read(ordersProvider.notifier)
+                                    .completePayMongoPayment(orderId);
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              },
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: Text(
+                            'Pay Later / Track Order (Pending)',
+                            style: GoogleFonts.figtree(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: muteCol,
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    icon: Icon(Icons.close_rounded, color: muteCol),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: lineCol),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Method',
-                          style: GoogleFonts.figtree(
-                            fontSize: 13,
-                            color: muteCol,
-                          ),
-                        ),
-                        Text(
-                          paymentMethod.label,
-                          style: GoogleFonts.figtree(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: inkCol,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Amount Due',
-                          style: GoogleFonts.figtree(
-                            fontSize: 13,
-                            color: muteCol,
-                          ),
-                        ),
-                        Text(
-                          peso(amount),
-                          style: GoogleFonts.figtree(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: inkCol,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Session ID: ${session.id}',
-                      style: GoogleFonts.figtree(
-                        fontSize: 11.5,
-                        color: muteCol,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Checkout URL: ${session.checkoutUrl}',
-                      style: GoogleFonts.figtree(
-                        fontSize: 11,
-                        color: muteCol,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
                 ),
               ),
-              const SizedBox(height: 14),
-              Text(
-                'Authorize payment now or allow your PayMongo webhook endpoint to mark this order as paid asynchronously.',
-                style: GoogleFonts.figtree(
-                  fontSize: 12.5,
-                  color: muteCol,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 18),
-              BrandButton(
-                label: 'Authorize Payment Now',
-                trailing: peso(amount),
-                onPressed: () async {
-                  await ref
-                      .read(ordersProvider.notifier)
-                      .completePayMongoPayment(orderId);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(
-                    'Await Webhook / Track Order (Pending)',
-                    style: GoogleFonts.figtree(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: muteCol,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
-    );
+    ).whenComplete(() {
+      mobileCtrl.dispose();
+      cardNameCtrl.dispose();
+      cardNumCtrl.dispose();
+      cardExpCtrl.dispose();
+      cardCvcCtrl.dispose();
+    });
   }
 
   @override
@@ -587,7 +811,88 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               ),
             ),
 
-            // Conditional Inputs
+            // Conditional Inputs by OrderType (Pickup / Dine-in / Delivery)
+            if (_selectedType == OrderType.pickup) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: lineCol),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.store_mall_directory_outlined,
+                          size: 20,
+                          color: AppColors.crema,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _selectedBranch.name,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: inkCol,
+                                ),
+                              ),
+                              Text(
+                                '${_selectedBranch.address} • ${_selectedBranch.hours}',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 12,
+                                  color: muteCol,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Pickup Time',
+                      style: GoogleFonts.figtree(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: muteCol,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _pickupSlots.map((slot) {
+                        final isSel = _selectedPickupTime == slot;
+                        return ChoiceChip(
+                          label: Text(
+                            slot,
+                            style: GoogleFonts.figtree(
+                              fontSize: 12,
+                              fontWeight:
+                                  isSel ? FontWeight.w700 : FontWeight.w500,
+                              color: isSel ? cardBg : inkCol,
+                            ),
+                          ),
+                          selected: isSel,
+                          selectedColor: inkCol,
+                          backgroundColor: cardBg,
+                          onSelected: (_) =>
+                              setState(() => _selectedPickupTime = slot),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_selectedType == OrderType.dineIn) ...[
               const SizedBox(height: 12),
               Container(
@@ -595,40 +900,111 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: cardBg,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: lineCol),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.table_restaurant_outlined,
-                      size: 22,
-                      color: AppColors.crema,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Dine-in Service',
-                            style: GoogleFonts.figtree(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: inkCol,
-                            ),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.table_restaurant_outlined,
+                          size: 22,
+                          color: AppColors.crema,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Dine-in Service',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: inkCol,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Grab any comfortable seat. Your order will be served to you or your number will be called.',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 12,
+                                  color: muteCol,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Grab any comfortable seat. Your order will be served to you or your number will be called.',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Select Table / Seating Area',
+                      style: GoogleFonts.figtree(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: muteCol,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _tableOptions.map((table) {
+                        final isSel = _selectedTable == table;
+                        return ChoiceChip(
+                          label: Text(
+                            table,
                             style: GoogleFonts.figtree(
                               fontSize: 12,
-                              color: muteCol,
-                              height: 1.3,
+                              fontWeight:
+                                  isSel ? FontWeight.w700 : FontWeight.w500,
+                              color: isSel ? cardBg : inkCol,
                             ),
                           ),
-                        ],
+                          selected: isSel,
+                          selectedColor: inkCol,
+                          backgroundColor: cardBg,
+                          onSelected: (_) =>
+                              setState(() => _selectedTable = table),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Serveware Preference',
+                      style: GoogleFonts.figtree(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: muteCol,
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _servewareOptions.map((ware) {
+                        final isSel = _selectedServeware == ware;
+                        return ChoiceChip(
+                          label: Text(
+                            ware,
+                            style: GoogleFonts.figtree(
+                              fontSize: 12,
+                              fontWeight:
+                                  isSel ? FontWeight.w700 : FontWeight.w500,
+                              color: isSel ? cardBg : inkCol,
+                            ),
+                          ),
+                          selected: isSel,
+                          selectedColor: inkCol,
+                          backgroundColor: cardBg,
+                          onSelected: (_) =>
+                              setState(() => _selectedServeware = ware),
+                        );
+                      }).toList(),
                     ),
                   ],
                 ),
@@ -667,7 +1043,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 textCapitalization: TextCapitalization.words,
                 onChanged: (_) => setState(() => _validationError = null),
                 decoration: const InputDecoration(
-                  hintText: 'Delivery address (Street, Unit / House No.)',
+                  hintText: 'Delivery address (Street, Barangay, Cebu City)',
                   prefixIcon: Icon(Icons.location_on_outlined, size: 20),
                 ),
               ),
@@ -689,6 +1065,60 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 },
                 onUseMyLocation: _detectGpsLocation,
               ),
+              Builder(
+                builder: (context) {
+                  final nearest =
+                      LocationService.findNearestBranch(_deliveryCoords);
+                  if (nearest.id == _selectedBranch.id) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ActionChip(
+                        avatar: const Icon(
+                          Icons.near_me_outlined,
+                          size: 16,
+                          color: AppColors.crema,
+                        ),
+                        label: Text(
+                          'Switch to nearest: ${nearest.name.replaceFirst('CafeGO ', '')}',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () =>
+                            setState(() => _selectedBranch = nearest),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _deliveryQuickNotes.map((quick) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.add_comment_outlined, size: 14),
+                    label: Text(
+                      quick,
+                      style: GoogleFonts.figtree(fontSize: 11.5),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        if (_orderNote.trim().isEmpty) {
+                          _orderNote = quick;
+                        } else if (!_orderNote.contains(quick)) {
+                          _orderNote = '$_orderNote • $quick';
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
             ],
             const SizedBox(height: 14),
             // Payment Info & PayMongo Selector Card
@@ -706,7 +1136,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Payment',
+                        'Payment Method',
                         style: GoogleFonts.figtree(
                           fontSize: 15,
                           color: muteCol,
@@ -728,9 +1158,23 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     runSpacing: 8,
                     children: availablePaymentMethods.map((method) {
                       final isSelected = paymentMethod == method;
+                      final icon = switch (method) {
+                        PaymentMethod.cash => Icons.payments_outlined,
+                        PaymentMethod.counter => Icons.point_of_sale_rounded,
+                        PaymentMethod.gcash => Icons.account_balance_wallet_outlined,
+                        PaymentMethod.maya => Icons.qr_code_2_rounded,
+                        PaymentMethod.card => Icons.credit_card_rounded,
+                      };
                       return ChoiceChip(
+                        avatar: Icon(
+                          icon,
+                          size: 16,
+                          color: isSelected ? cardBg : AppColors.crema,
+                        ),
                         label: Text(
-                          method.label,
+                          method.isPayMongo
+                              ? '${method.label} (PayMongo)'
+                              : method.label,
                           style: GoogleFonts.figtree(
                             fontSize: 12.5,
                             fontWeight:
@@ -745,6 +1189,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             setState(() => _selectedPayment = method),
                       );
                     }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    paymentMethod.isPayMongo
+                        ? 'Instant payment authorization via PayMongo (${paymentMethod.label}). Kitchen starts preparing immediately once paid.'
+                        : 'Order stays in queue until payment is confirmed by cashier/staff before preparation begins.',
+                    style: GoogleFonts.figtree(
+                      fontSize: 11.5,
+                      color: muteCol,
+                      height: 1.3,
+                    ),
                   ),
                 ],
               ),
@@ -779,7 +1234,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           Text(
                             canRedeem
                                 ? 'Redeem Free Drink Reward (-${peso(kLoyaltyRewardDiscount)})'
-                                : 'Earn 1 stamp with this order!',
+                                : 'Earn 1 stamp once this order is completed!',
                             style: GoogleFonts.figtree(
                               fontSize: 12,
                               color: muteCol,

@@ -309,5 +309,80 @@ void main() {
       expect(fakeOrderRepo.assignedDriverId, 'driver-1');
       expect(find.text('Assigned delivery to Driver One'), findsOneWidget);
     });
+
+    testWidgets('Orders and Analytics tabs reflect completed and cancelled orders', (tester) async {
+      final now = DateTime.now();
+      final mixedOrders = [
+        Order(
+          id: 'ORD-DONE-1',
+          userId: 'cust_1',
+          userName: 'Completed Customer',
+          items: const [
+            OrderItem(
+              itemId: 'item_spanish_latte',
+              name: 'Spanish Latte',
+              unitPrice: 170.0,
+              qty: 1,
+            ),
+          ],
+          subtotal: 170.0,
+          total: 170.0,
+          type: OrderType.pickup,
+          status: OrderStatus.completed,
+          payment: PaymentMethod.gcash,
+          paymentStatus: PaymentStatus.paid,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        Order(
+          id: 'ORD-CANC-1',
+          userId: 'cust_2',
+          userName: 'Cancelled Customer',
+          items: const [
+            OrderItem(
+              itemId: 'item_cold_brew',
+              name: 'Signature Cold Brew',
+              unitPrice: 160.0,
+              qty: 1,
+            ),
+          ],
+          subtotal: 160.0,
+          total: 160.0,
+          type: OrderType.pickup,
+          status: OrderStatus.cancelled,
+          payment: PaymentMethod.counter,
+          paymentStatus: PaymentStatus.unpaid,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            menuStreamProvider.overrideWith((ref) => Stream.value(testMenuItems)),
+            allMenuStreamProvider.overrideWith((ref) => Stream.value(testMenuItems)),
+            liveQueueStreamProvider.overrideWith((ref) => Stream.value(const [])),
+            allOrdersStreamProvider.overrideWith((ref) => Stream.value(mixedOrders)),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: AdminScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Completed Customer'), findsOneWidget);
+      expect(find.text('Cancelled Customer'), findsOneWidget);
+      expect(find.text('Completed (1)'), findsOneWidget);
+      expect(find.text('Cancelled (1)'), findsOneWidget);
+
+      await tester.tap(find.text('Analytics'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Completed / Cancelled'), findsOneWidget);
+      expect(find.text('1 / 1'), findsOneWidget);
+      expect(find.text('₱ 170'), findsWidgets);
+    });
   });
 }

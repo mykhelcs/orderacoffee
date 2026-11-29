@@ -228,7 +228,7 @@ void main() {
 
         await tester.enterText(
           find.byType(TextField),
-          'Serendra Tower B Unit 14A',
+          'Cebu IT Park Tower 2 Unit 14A',
         );
         await tester.pumpAndSettle();
 
@@ -237,14 +237,14 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pump(const Duration(milliseconds: 300));
 
-        // Navigated to OrderTrackingScreen, cart cleared, customer earned 1 stamp
+        // Navigated to OrderTrackingScreen, cart cleared, stamp NOT awarded yet
         expect(currentOrderId, isNotEmpty);
         expect(container.read(cartProvider).lines, isEmpty);
-        expect(container.read(authProvider).profile?.stamps, 3);
+        expect(container.read(authProvider).profile?.stamps, 2);
         expect(find.text('Confirmed'), findsOneWidget);
         expect(find.text('Cancel Order'), findsOneWidget);
 
-        // ─── STEP 2: Staff KDS receives ticket, preps, and marks Ready ─────
+        // ─── STEP 2: Staff KDS must confirm payment before preparing ──────
         authNotifier.switchProfile(staff);
         router.go('/staff');
         await tester.pumpAndSettle();
@@ -253,8 +253,38 @@ void main() {
         expect(find.text('Elena Gilbert'), findsOneWidget);
         expect(find.text('1x Spanish Latte'), findsOneWidget);
         expect(find.text('Note: Less sweet'), findsOneWidget);
+        expect(
+          find.text('Awaiting Payment — Confirm payment before preparing'),
+          findsOneWidget,
+        );
 
+        // Cannot prepare while unpaid
         await tester.tap(find.text('Start Preparing'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('Cannot prepare unpaid order'), findsOneWidget);
+        expect((await orderRepo.getOrder(currentOrderId)).status, OrderStatus.received);
+
+        // Confirm payment via Cashier drawer
+        await tester.tap(find.text('Receive Cash'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Cash Receipt'));
+        await tester.pumpAndSettle();
+
+        // Now Staff starts preparing
+        await tester.tap(find.text('Start Preparing'));
+        await tester.pumpAndSettle();
+
+        // While preparing, Driver pool must NOT show the order yet
+        authNotifier.switchProfile(driver);
+        router.go('/driver');
+        await tester.pumpAndSettle();
+        expect(find.text('Available Orders Pool (1)'), findsNothing);
+        expect(find.text('Elena Gilbert'), findsNothing);
+
+        // Switch back to Staff and mark Ready
+        authNotifier.switchProfile(staff);
+        router.go('/staff');
         await tester.pumpAndSettle();
 
         expect(find.text('Mark as Ready'), findsOneWidget);
@@ -264,7 +294,7 @@ void main() {
         var liveOrder = await orderRepo.getOrder(currentOrderId);
         expect(liveOrder.status, OrderStatus.ready);
 
-        // ─── STEP 3: Driver accepts delivery, advances GPS, completes COD ──
+        // ─── STEP 3: Driver accepts ready delivery, updates GPS & completes ─
         authNotifier.switchProfile(driver);
         router.go('/driver');
         await tester.pumpAndSettle();
@@ -279,7 +309,7 @@ void main() {
         await tester.tap(find.text('Advance GPS'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.textContaining('Complete & Collect'));
+        await tester.tap(find.text('Complete Delivery'));
         await tester.pumpAndSettle();
 
         // Real OrderRepository stream updates Driver trips & earnings immediately
@@ -289,6 +319,11 @@ void main() {
         liveOrder = await orderRepo.getOrder(currentOrderId);
         expect(liveOrder.status, OrderStatus.completed);
         expect(liveOrder.paymentStatus, PaymentStatus.paid);
+        expect(liveOrder.stampEarned, isTrue);
+
+        // Customer earned 1 stamp ONLY after order completion (2 -> 3)
+        final custDoc = await fakeFs.collection('users').doc(customer.uid).get();
+        expect(custDoc.data()?['stamps'], 3);
 
         // ─── STEP 4: Customer views completed tracking, rates & checks receipt
         authNotifier.switchProfile(customer);

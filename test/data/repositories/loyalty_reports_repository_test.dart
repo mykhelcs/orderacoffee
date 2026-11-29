@@ -48,6 +48,20 @@ void main() {
         throwsA(isA<ValidationFailure>()),
       );
     });
+
+    test('retractStamp decrements stamp count and clamps at 0', () async {
+      await fakeFirestore.collection('users').doc('retract_user').set({
+        'stamps': 1,
+      });
+
+      await loyaltyRepo.retractStamp('retract_user');
+      var doc = await fakeFirestore.collection('users').doc('retract_user').get();
+      expect(doc.data()?['stamps'], 0);
+
+      await loyaltyRepo.retractStamp('retract_user');
+      doc = await fakeFirestore.collection('users').doc('retract_user').get();
+      expect(doc.data()?['stamps'], 0);
+    });
   });
 
   group('ReportsRepository (R1 - R3)', () {

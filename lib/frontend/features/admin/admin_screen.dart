@@ -713,22 +713,38 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       onTap: () => OrderDetailsModal.show(context, order),
                       onAdvance: nextStatus != null
                           ? () async {
-                              await ref.read(adminProvider).advanceOrder(order.id, nextStatus);
-                              if (context.mounted) {
-                                final label = kOrderLabels[nextStatus.name] ?? nextStatus.name;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Order ${order.id} is now ${label.toLowerCase()}')),
-                                );
+                              try {
+                                await ref.read(adminProvider).advanceOrder(order.id, nextStatus);
+                                if (context.mounted) {
+                                  final label = kOrderLabels[nextStatus.name] ?? nextStatus.name;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Order ${order.id} is now ${label.toLowerCase()}')),
+                                  );
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('$e')),
+                                  );
+                                }
                               }
                             }
                           : null,
                       onCancel: (order.status == OrderStatus.received || order.status == OrderStatus.preparing)
                           ? () async {
-                              await ref.read(adminProvider).cancelOrder(order.id);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Order ${order.id} cancelled')),
-                                );
+                              try {
+                                await ref.read(adminProvider).cancelOrder(order.id);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Order ${order.id} cancelled')),
+                                  );
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Unable to cancel order: $e')),
+                                  );
+                                }
                               }
                             }
                           : null,
@@ -1085,10 +1101,22 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   ) {
     final completedToday = ref.watch(completedTodayProvider).valueOrNull ?? [];
     final queue = ref.watch(liveQueueStreamProvider).valueOrNull ?? [];
+    final allOrders = ref.watch(allOrdersStreamProvider).valueOrNull ??
+        [...completedToday, ...queue];
     final topSelling = ref.watch(topSellingItemsProvider).valueOrNull ?? [];
 
-    final todayRevenue = completedToday.fold<double>(0.0, (sum, o) => sum + o.total);
-    final aov = completedToday.isNotEmpty ? todayRevenue / completedToday.length : 0.0;
+    final completedOrders =
+        allOrders.where((o) => o.status == OrderStatus.completed).toList();
+    final cancelledCount =
+        allOrders.where((o) => o.status == OrderStatus.cancelled).length;
+    final effectiveCompleted =
+        completedToday.isNotEmpty ? completedToday : completedOrders;
+
+    final todayRevenue =
+        effectiveCompleted.fold<double>(0.0, (sum, o) => sum + o.total);
+    final aov = effectiveCompleted.isNotEmpty
+        ? todayRevenue / effectiveCompleted.length
+        : 0.0;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1106,7 +1134,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               child: _MetricCard(
                 label: "Today's Revenue",
                 value: peso(todayRevenue),
-                subtitle: '${completedToday.length} completed',
+                subtitle: '${effectiveCompleted.length} completed',
                 cardBg: cardBg,
                 lineCol: lineCol,
                 inkCol: inkCol,
@@ -1144,9 +1172,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: _MetricCard(
-                label: 'Completed Orders',
-                value: '${completedToday.length}',
-                subtitle: 'Dispatched today',
+                label: 'Completed / Cancelled',
+                value: '${effectiveCompleted.length} / $cancelledCount',
+                subtitle: 'Finalized orders',
                 cardBg: cardBg,
                 lineCol: lineCol,
                 inkCol: inkCol,
@@ -1159,11 +1187,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         const SizedBox(height: 20),
 
         // ── Real-Time Dashboard Analytics Graphs ──
-        AdminSalesChart(orders: [...completedToday, ...queue]),
+        AdminSalesChart(orders: allOrders),
         const SizedBox(height: 14),
-        AdminCategoryDistributionChart(orders: [...completedToday, ...queue]),
+        AdminCategoryDistributionChart(orders: allOrders),
         const SizedBox(height: 14),
-        AdminOrderStatusDistributionChart(orders: [...completedToday, ...queue]),
+        AdminOrderStatusDistributionChart(orders: allOrders),
 
         const SizedBox(height: 24),
 

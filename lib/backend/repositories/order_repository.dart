@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 import '../models/cart_line.dart';
 import '../models/order.dart';
@@ -20,15 +22,89 @@ class OrderRepository {
   final FirebaseFirestore? _firestore;
   final FirebaseFunctions? _functions;
 
-  // In-memory fallback order store for resilient local demo / offline execution
+  // In-memory & SharedPreferences-backed fallback order store for resilient
+  // offline / preview / Google-fallback execution.
+  static const String _prefsOrdersKey = 'cafego_local_orders_v1';
   static final Map<String, Order> _fallbackOrders = {};
   static final Set<String> _unsyncedOrderIds = {};
   static final StreamController<Map<String, Order>> _fallbackOrdersController =
       StreamController<Map<String, Order>>.broadcast();
   static Timer? _autoSyncTimer;
+  static bool _prefsLoaded = false;
 
   static void _notifyFallback() {
-    _fallbackOrdersController.add(Map.unmodifiable(_fallbackOrders));
+    if (!_fallbackOrdersController.isClosed) {
+      _fallbackOrdersController.add(Map.unmodifiable(_fallbackOrders));
+    }
+  }
+
+  static Map<String, dynamic> _orderToJsonMap(Order order) {
+    final map = order.toMap();
+    map['id'] = order.id;
+    if (order.createdAt != null) {
+      map['createdAt'] = order.createdAt!.toIso8601String();
+    } else {
+      map.remove('createdAt');
+    }
+    if (order.updatedAt != null) {
+      map['updatedAt'] = order.updatedAt!.toIso8601String();
+    } else {
+      map.remove('updatedAt');
+    }
+    return map;
+  }
+
+  static bool get _canUseSharedPreferences {
+    try {
+      final bindingName = WidgetsBinding.instance.runtimeType.toString();
+      if (bindingName.contains('TestWidgetsFlutterBinding') ||
+          bindingName.contains('AutomatedTestWidgetsFlutterBinding')) {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _saveFallbackOrdersToPrefs() async {
+    if (!_canUseSharedPreferences) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(
+        _fallbackOrders.values.map(_orderToJsonMap).toList(),
+      );
+      await prefs.setString(_prefsOrdersKey, encoded);
+    } catch (_) {
+      // Ignore in non-UI unit test environments without binding/prefs mock
+    }
+  }
+
+  Future<void> _ensureFallbackLoaded() async {
+    if (_firestore != null || _prefsLoaded || !_canUseSharedPreferences) return;
+    _prefsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsOrdersKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      bool changed = false;
+      for (final item in decoded) {
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final id = map['id'] as String? ?? '';
+          if (id.isNotEmpty && !_fallbackOrders.containsKey(id)) {
+            _fallbackOrders[id] = Order.fromMap(map, id: id);
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        _notifyFallback();
+      }
+    } catch (_) {
+      // Safe no-op in tests without SharedPreferences mock
+    }
   }
 
   /// Starts a periodic background sync worker that flushes pending orders
@@ -44,6 +120,7 @@ class OrderRepository {
 
   /// Syncs any locally created orders up to Cloud Firestore.
   Future<int> syncPendingOrdersToFirestore() async {
+    await _ensureFallbackLoaded();
     final col = _ordersCol;
     if (col == null || _unsyncedOrderIds.isEmpty) return 0;
 
@@ -103,6 +180,27 @@ class OrderRepository {
     return 'ORD-${DateTime.now().millisecondsSinceEpoch % 100000}';
   }
 
+  /// Merges Firestore snapshot orders with local fallback orders.
+  List<Order> _mergeOrders(List<Order> firestoreList) {
+    final map = <String, Order>{};
+    for (final o in firestoreList) {
+      map[o.id] = o;
+    }
+    for (final entry in _fallbackOrders.entries) {
+      if (!map.containsKey(entry.key) ||
+          _unsyncedOrderIds.contains(entry.key)) {
+        map[entry.key] = entry.value;
+      }
+    }
+    return map.values.toList();
+  }
+
+  int _compareNewestFirst(Order a, Order b) {
+    final aTime = a.updatedAt ?? a.createdAt ?? DateTime(0);
+    final bTime = b.updatedAt ?? b.createdAt ?? DateTime(0);
+    return bTime.compareTo(aTime);
+  }
+
   /// O1: Place order with automatic local fallback
   Future<String> placeOrder(OrderDraft draft, {String? orderId}) async {
     draft.validate();
@@ -121,9 +219,11 @@ class OrderRepository {
       }
     }
 
-    final defaultBranch = kCafeBranches.first;
-    final bLat = draft.branchLat ?? defaultBranch.lat;
-    final bLng = draft.branchLng ?? defaultBranch.lng;
+    final selectedBranch = (draft.branchId != null && draft.branchId!.isNotEmpty)
+        ? LocationService.findBranch(draft.branchId!)
+        : LocationService.defaultBranch;
+    final bLat = draft.branchLat ?? selectedBranch.lat;
+    final bLng = draft.branchLng ?? selectedBranch.lng;
     final dLat =
         draft.deliveryLat ?? LocationService.defaultCustomerCoordinates.latitude;
     final dLng =
@@ -136,8 +236,8 @@ class OrderRepository {
             (orderId != null && orderId.isNotEmpty) ? col.doc(orderId) : col.doc();
         await docRef.set({
           ...draft.toMap(),
-          'branchId': draft.branchId ?? defaultBranch.id,
-          'branchName': draft.branchName ?? defaultBranch.name,
+          'branchId': draft.branchId ?? selectedBranch.id,
+          'branchName': draft.branchName ?? selectedBranch.name,
           'branchLat': bLat,
           'branchLng': bLng,
           if (draft.type == OrderType.delivery) 'deliveryLat': dLat,
@@ -145,6 +245,7 @@ class OrderRepository {
           'riderLat': bLat,
           'riderLng': bLng,
           'status': OrderStatus.received.name,
+          'stampEarned': false,
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
@@ -183,14 +284,17 @@ class OrderRepository {
       paymongoCheckoutId: draft.paymongoCheckoutId,
       paymongoCheckoutUrl: draft.paymongoCheckoutUrl,
       paymongoPaymentId: draft.paymongoPaymentId,
-      branchId: draft.branchId ?? defaultBranch.id,
-      branchName: draft.branchName ?? defaultBranch.name,
+      branchId: draft.branchId ?? selectedBranch.id,
+      branchName: draft.branchName ?? selectedBranch.name,
       branchLat: bLat,
       branchLng: bLng,
       deliveryLat: draft.type == OrderType.delivery ? dLat : null,
       deliveryLng: draft.type == OrderType.delivery ? dLng : null,
       riderLat: bLat,
       riderLng: bLng,
+      stampEarned: false,
+      pickupTime: draft.pickupTime,
+      serveware: draft.serveware,
       createdAt: now,
       updatedAt: now,
     );
@@ -198,63 +302,9 @@ class OrderRepository {
     _fallbackOrders[fallbackId] = localOrder;
     _unsyncedOrderIds.add(fallbackId);
     _notifyFallback();
-
-    // Auto-progress simulated order status & live rider GPS coordinates in background:
-    // +6s -> preparing, +14s -> ready (rider on the way), +20s -> halfway, +28s -> completed (delivered)
-    final startPos = LatLng(bLat, bLng);
-    final endPos = LatLng(dLat, dLng);
-
-    Timer(const Duration(seconds: 6), () {
-      final current = _fallbackOrders[fallbackId];
-      if (current != null && current.status == OrderStatus.received) {
-        _fallbackOrders[fallbackId] = current.copyWith(
-          status: OrderStatus.preparing,
-          updatedAt: DateTime.now(),
-        );
-        _notifyFallback();
-      }
-    });
-
-    Timer(const Duration(seconds: 14), () {
-      final current = _fallbackOrders[fallbackId];
-      if (current != null && current.status == OrderStatus.preparing) {
-        final pos = LocationService.interpolateAlongRoute(startPos, endPos, 0.35);
-        _fallbackOrders[fallbackId] = current.copyWith(
-          status: OrderStatus.ready,
-          riderLat: pos.latitude,
-          riderLng: pos.longitude,
-          updatedAt: DateTime.now(),
-        );
-        _notifyFallback();
-      }
-    });
-
-    Timer(const Duration(seconds: 21), () {
-      final current = _fallbackOrders[fallbackId];
-      if (current != null && current.status == OrderStatus.ready) {
-        final pos = LocationService.interpolateAlongRoute(startPos, endPos, 0.72);
-        _fallbackOrders[fallbackId] = current.copyWith(
-          riderLat: pos.latitude,
-          riderLng: pos.longitude,
-          updatedAt: DateTime.now(),
-        );
-        _notifyFallback();
-      }
-    });
-
-    Timer(const Duration(seconds: 28), () {
-      final current = _fallbackOrders[fallbackId];
-      if (current != null && current.status == OrderStatus.ready) {
-        _fallbackOrders[fallbackId] = current.copyWith(
-          status: OrderStatus.completed,
-          paymentStatus: PaymentStatus.paid,
-          riderLat: endPos.latitude,
-          riderLng: endPos.longitude,
-          updatedAt: DateTime.now(),
-        );
-        _notifyFallback();
-      }
-    });
+    if (_firestore == null) {
+      unawaited(_saveFallbackOrdersToPrefs());
+    }
 
     return fallbackId;
   }
@@ -267,6 +317,7 @@ class OrderRepository {
     String? paymongoCheckoutUrl,
     String? paymongoPaymentId,
   }) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
     if (local != null) {
       _fallbackOrders[id] = local.copyWith(
@@ -278,6 +329,9 @@ class OrderRepository {
       );
       _unsyncedOrderIds.add(id);
       _notifyFallback();
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
     }
 
     final col = _ordersCol;
@@ -299,6 +353,7 @@ class OrderRepository {
 
   /// Updates the live rider GPS coordinates for an active delivery order.
   Future<void> updateRiderLocation(String id, double lat, double lng) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
     if (local != null) {
       _fallbackOrders[id] = local.copyWith(
@@ -307,6 +362,9 @@ class OrderRepository {
         updatedAt: DateTime.now(),
       );
       _notifyFallback();
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
     }
 
     final col = _ordersCol;
@@ -320,39 +378,72 @@ class OrderRepository {
     } catch (_) {}
   }
 
-  /// O2: Track one order (live stream)
+  /// O2: Track one order (live stream combining Firestore & local fallback)
   Stream<Order?> watchOrder(String id) {
     if (id.isEmpty) return Stream.value(null);
 
-    final initialFallback = _fallbackOrders[id];
-    final col = _ordersCol;
+    return Stream<Order?>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      Order? latestFirestore;
+      bool hasFirestoreEmitted = col == null;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? fsSub;
 
-    if (col == null || initialFallback != null) {
-      return Stream<Order?>.multi((controller) {
-        controller.add(_fallbackOrders[id]);
-        final sub = _fallbackOrdersController.stream.listen((orders) {
-          controller.add(orders[id]);
-        });
-        controller.onCancel = () => sub.cancel();
-      });
-    }
+      void emit() {
+        if (controller.isClosed) return;
+        final local = _fallbackOrders[id];
+        final resolved = (local != null &&
+                (latestFirestore == null || _unsyncedOrderIds.contains(id)))
+            ? local
+            : (latestFirestore ?? local);
+        if (hasFirestoreEmitted || resolved != null) {
+          controller.add(resolved);
+        }
+      }
 
-    return col.doc(id).snapshots().map((doc) {
-      if (!doc.exists) return _fallbackOrders[id];
-      return Order.fromFirestore(doc);
-    }).handleError((_) => _fallbackOrders[id]);
+      emit();
+
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null) {
+        fsSub = col.doc(id).snapshots().listen(
+          (doc) {
+            hasFirestoreEmitted = true;
+            latestFirestore = doc.exists ? Order.fromFirestore(doc) : null;
+            emit();
+          },
+          onError: (_) {
+            hasFirestoreEmitted = true;
+            emit();
+          },
+        );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
   }
 
   /// O2 (Future): Get order once
   Future<Order> getOrder(String id) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
-    if (local != null) return local;
+    if (local != null && (_ordersCol == null || _unsyncedOrderIds.contains(id))) {
+      return local;
+    }
 
     final col = _ordersCol;
-    if (col == null) throw NotFoundFailure('Order not found: $id');
+    if (col == null) {
+      if (local != null) return local;
+      throw NotFoundFailure('Order not found: $id');
+    }
     try {
       final doc = await col.doc(id).get();
       if (!doc.exists) {
+        if (local != null) return local;
         throw NotFoundFailure('Order not found: $id');
       }
       return Order.fromFirestore(doc);
@@ -365,113 +456,105 @@ class OrderRepository {
 
   /// O3: Customer's active orders (live stream: received, preparing, ready)
   Stream<List<Order>> watchMyActiveOrders(String uid) {
-    final col = _ordersCol;
-    if (col == null || uid.isEmpty) {
-      return Stream<List<Order>>.multi((controller) {
-        void emit() {
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  (uid.isEmpty || o.userId == uid) &&
-                  (o.status == OrderStatus.received ||
-                      o.status == OrderStatus.preparing ||
-                      o.status == OrderStatus.ready))
-              .toList();
-          controller.add(local);
+    return Stream<List<Order>>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      List<Order> latestFirestore = const [];
+      bool hasFirestoreEmitted = col == null || uid.isEmpty;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
+
+      void emit() {
+        if (controller.isClosed) return;
+        final merged = _mergeOrders(latestFirestore)
+            .where((o) =>
+                (uid.isEmpty || o.userId == uid) &&
+                (o.status == OrderStatus.received ||
+                    o.status == OrderStatus.preparing ||
+                    o.status == OrderStatus.ready))
+            .toList()
+          ..sort(_compareNewestFirst);
+        if (hasFirestoreEmitted || merged.isNotEmpty) {
+          controller.add(merged);
         }
+      }
 
-        emit();
-        final sub = _fallbackOrdersController.stream.listen((_) => emit());
-        controller.onCancel = () => sub.cancel();
-      });
-    }
+      emit();
 
-    return col
-        .where('userId', isEqualTo: uid)
-        .where('status', whereIn: ['received', 'preparing', 'ready'])
-        .snapshots()
-        .map((s) {
-          final list = s.docs.map(Order.fromFirestore).toList();
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  (uid.isEmpty || o.userId == uid) &&
-                  (o.status == OrderStatus.received ||
-                      o.status == OrderStatus.preparing ||
-                      o.status == OrderStatus.ready))
-              .toList();
-          final map = <String, Order>{};
-          for (final o in [...list, ...local]) {
-            map[o.id] = o;
-          }
-          final combined = map.values.toList();
-          combined.sort((a, b) => (b.createdAt ?? DateTime(0))
-              .compareTo(a.createdAt ?? DateTime(0)));
-          return combined;
-        })
-        .handleError((_) {
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  (uid.isEmpty || o.userId == uid) &&
-                  (o.status == OrderStatus.received ||
-                      o.status == OrderStatus.preparing ||
-                      o.status == OrderStatus.ready))
-              .toList();
-          return local;
-        });
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null && uid.isNotEmpty) {
+        // Single-field query (no composite index required); filter active statuses in Dart.
+        fsSub = col.where('userId', isEqualTo: uid).snapshots().listen(
+          (snap) {
+            hasFirestoreEmitted = true;
+            latestFirestore = snap.docs.map(Order.fromFirestore).toList();
+            emit();
+          },
+          onError: (_) {
+            hasFirestoreEmitted = true;
+            emit();
+          },
+        );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
   }
 
   /// O4: Customer's order history (live stream: completed, cancelled)
   Stream<List<Order>> watchHistory(String uid, {int limit = 20}) {
-    final col = _ordersCol;
-    if (col == null || uid.isEmpty) {
-      return Stream<List<Order>>.multi((controller) {
-        void emit() {
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  (uid.isEmpty || o.userId == uid) &&
-                  (o.status == OrderStatus.completed ||
-                      o.status == OrderStatus.cancelled))
-              .toList();
-          controller.add(local);
+    return Stream<List<Order>>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      List<Order> latestFirestore = const [];
+      bool hasFirestoreEmitted = col == null || uid.isEmpty;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
+
+      void emit() {
+        if (controller.isClosed) return;
+        final merged = _mergeOrders(latestFirestore)
+            .where((o) =>
+                (uid.isEmpty || o.userId == uid) &&
+                (o.status == OrderStatus.completed ||
+                    o.status == OrderStatus.cancelled))
+            .toList()
+          ..sort(_compareNewestFirst);
+        if (hasFirestoreEmitted || merged.isNotEmpty) {
+          controller.add(
+            merged.length > limit ? merged.sublist(0, limit) : merged,
+          );
         }
+      }
 
-        emit();
-        final sub = _fallbackOrdersController.stream.listen((_) => emit());
-        controller.onCancel = () => sub.cancel();
-      });
-    }
+      emit();
 
-    return col
-        .where('userId', isEqualTo: uid)
-        .where('status', whereIn: ['completed', 'cancelled'])
-        .snapshots()
-        .map((s) {
-          final list = s.docs.map(Order.fromFirestore).toList();
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  (uid.isEmpty || o.userId == uid) &&
-                  (o.status == OrderStatus.completed ||
-                      o.status == OrderStatus.cancelled))
-              .toList();
-          final map = <String, Order>{};
-          for (final o in [...list, ...local]) {
-            map[o.id] = o;
-          }
-          final combined = map.values.toList();
-          combined.sort((a, b) => (b.createdAt ?? DateTime(0))
-              .compareTo(a.createdAt ?? DateTime(0)));
-          return combined.length > limit
-              ? combined.sublist(0, limit)
-              : combined;
-        })
-        .handleError((_) {
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  (uid.isEmpty || o.userId == uid) &&
-                  (o.status == OrderStatus.completed ||
-                      o.status == OrderStatus.cancelled))
-              .toList();
-          return local.length > limit ? local.sublist(0, limit) : local;
-        });
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null && uid.isNotEmpty) {
+        // Single-field query (no composite index required); filter history statuses in Dart.
+        fsSub = col.where('userId', isEqualTo: uid).snapshots().listen(
+          (snap) {
+            hasFirestoreEmitted = true;
+            latestFirestore = snap.docs.map(Order.fromFirestore).toList();
+            emit();
+          },
+          onError: (_) {
+            hasFirestoreEmitted = true;
+            emit();
+          },
+        );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
   }
 
   /// O4 (Future): Customer's order history paginated
@@ -480,8 +563,16 @@ class OrderRepository {
     int limit = 20,
     DocumentSnapshot? startAfter,
   }) async {
+    await _ensureFallbackLoaded();
     final col = _ordersCol;
-    if (col == null || uid.isEmpty) return const [];
+    if (col == null || uid.isEmpty) {
+      final local = _fallbackOrders.values
+          .where((o) => uid.isEmpty || o.userId == uid)
+          .toList()
+        ..sort(_compareNewestFirst);
+      return local.length > limit ? local.sublist(0, limit) : local;
+    }
+
     try {
       Query<Map<String, dynamic>> query = col
           .where('userId', isEqualTo: uid)
@@ -493,9 +584,32 @@ class OrderRepository {
       }
 
       final snapshot = await query.get();
-      return snapshot.docs.map(Order.fromFirestore).toList();
-    } catch (e) {
-      throw ValidationFailure('Failed to fetch order history: $e');
+      final list = snapshot.docs.map(Order.fromFirestore).toList();
+      final merged = _mergeOrders(list)
+          .where((o) => o.userId == uid)
+          .toList()
+        ..sort(_compareNewestFirst);
+      return merged.length > limit ? merged.sublist(0, limit) : merged;
+    } catch (_) {
+      // Fallback to single-field query without composite index
+      try {
+        final snapshot = await col.where('userId', isEqualTo: uid).get();
+        final list = snapshot.docs.map(Order.fromFirestore).toList();
+        final merged = _mergeOrders(list)
+            .where((o) => o.userId == uid)
+            .toList()
+          ..sort(_compareNewestFirst);
+        return merged.length > limit ? merged.sublist(0, limit) : merged;
+      } catch (e) {
+        final local = _fallbackOrders.values
+            .where((o) => o.userId == uid)
+            .toList()
+          ..sort(_compareNewestFirst);
+        if (local.isNotEmpty) {
+          return local.length > limit ? local.sublist(0, limit) : local;
+        }
+        throw ValidationFailure('Failed to fetch order history: $e');
+      }
     }
   }
 
@@ -533,105 +647,192 @@ class OrderRepository {
     return unavailableItems;
   }
 
-  /// O6: Cancel order (Customer can only cancel while status is 'received')
-  Future<void> cancelOrder(String id) async {
+  /// Adjusts user stamp balance in Firestore safely (no-op if profile doc does not exist).
+  Future<void> _adjustFirestoreUserStamps(String uid, int delta) async {
+    final fs = firestore;
+    if (fs == null || uid.isEmpty || delta == 0 || uid.startsWith('preview-')) {
+      return;
+    }
+    try {
+      final userRef = fs.collection('users').doc(uid);
+      await fs.runTransaction<void>((tx) async {
+        final snap = await tx.get(userRef);
+        if (!snap.exists) return;
+        final current = (snap.data()?['stamps'] as num?)?.toInt() ?? 0;
+        final next = (current + delta).clamp(0, 1 << 30);
+        tx.update(userRef, {'stamps': next});
+      });
+    } catch (_) {
+      // Safe fallback when user document does not exist or rules forbid non-owner write
+    }
+  }
+
+  Future<void> _cancelOrderInternal(
+    String id, {
+    required bool allowPreparing,
+  }) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
+    bool hadEarnedStamp = false;
+    bool hadRedeemedReward = false;
+    String orderUserId = '';
+
     if (local != null) {
-      if (local.status != OrderStatus.received) {
+      final allowed = local.status == OrderStatus.received ||
+          (allowPreparing && local.status == OrderStatus.preparing);
+      if (!allowed) {
         throw OrderStateFailure(
-          'Cannot cancel order in "${local.status.name}" status. Cancellation is only allowed when "received".',
+          'Cannot cancel order in "${local.status.name}" status. Cancellation is only allowed when ${allowPreparing ? '"received" or "preparing"' : '"received"'}.',
         );
       }
+      hadEarnedStamp = local.stampEarned;
+      hadRedeemedReward =
+          local.discount > 0 || (local.rewardCode ?? '').isNotEmpty;
+      orderUserId = local.userId;
+
       _fallbackOrders[id] = local.copyWith(
         status: OrderStatus.cancelled,
+        stampEarned: false,
         updatedAt: DateTime.now(),
       );
+      _unsyncedOrderIds.add(id);
       _notifyFallback();
-      return;
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
     }
 
     final col = _ordersCol;
-    if (col == null) return;
-    final docRef = col.doc(id);
-    final doc = await docRef.get();
-    if (!doc.exists) {
-      throw NotFoundFailure('Order not found: $id');
+    if (col != null) {
+      final docRef = col.doc(id);
+      try {
+        final doc = await docRef.get();
+        if (!doc.exists) {
+          if (local == null) {
+            throw NotFoundFailure('Order not found: $id');
+          }
+        } else {
+          final data = doc.data() ?? {};
+          final currentStatus = OrderStatus.fromString(
+            (data['status'] as String?) ?? 'received',
+          );
+          final allowed = currentStatus == OrderStatus.received ||
+              (allowPreparing && currentStatus == OrderStatus.preparing);
+          if (!allowed && local == null) {
+            throw OrderStateFailure(
+              'Cannot cancel order in "${currentStatus.name}" status. Cancellation is only allowed when ${allowPreparing ? '"received" or "preparing"' : '"received"'}.',
+            );
+          }
+
+          hadEarnedStamp =
+              hadEarnedStamp || (data['stampEarned'] as bool? ?? false);
+          final disc = (data['discount'] as num?)?.toDouble() ?? 0.0;
+          final rCode = data['rewardCode'] as String?;
+          hadRedeemedReward =
+              hadRedeemedReward || disc > 0 || (rCode != null && rCode.isNotEmpty);
+          if (orderUserId.isEmpty) {
+            orderUserId = data['userId'] as String? ?? '';
+          }
+
+          await docRef.update({
+            'status': OrderStatus.cancelled.name,
+            if (data['stampEarned'] == true) 'stampEarned': false,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } on AppException {
+        rethrow;
+      } catch (e) {
+        if (local == null) {
+          throw ValidationFailure('Failed to cancel order: $e');
+        }
+      }
     }
 
-    final currentStatusStr = (doc.data()?['status'] as String?) ?? 'received';
-    final currentStatus = OrderStatus.fromString(currentStatusStr);
-
-    if (currentStatus != OrderStatus.received) {
-      throw OrderStateFailure(
-        'Cannot cancel order in "${currentStatus.name}" status. Cancellation is only allowed when "received".',
-      );
+    // Retract earned stamp (if any) and refund redeemed 8-stamp reward (if any)
+    if (orderUserId.isNotEmpty) {
+      if (hadEarnedStamp) {
+        await _adjustFirestoreUserStamps(orderUserId, -1);
+      }
+      if (hadRedeemedReward) {
+        await _adjustFirestoreUserStamps(orderUserId, 8);
+      }
     }
+  }
 
-    try {
-      await docRef.update({
-        'status': OrderStatus.cancelled.name,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (e) {
-      throw ValidationFailure('Failed to cancel order: $e');
-    }
+  /// O6: Cancel order (Customer can only cancel while status is 'received')
+  Future<void> cancelOrder(String id) async {
+    await _cancelOrderInternal(id, allowPreparing: false);
+  }
+
+  /// Staff/Admin cancel order (allowed while 'received' or 'preparing')
+  Future<void> cancelOrderAsStaff(String id) async {
+    await _cancelOrderInternal(id, allowPreparing: true);
   }
 
   /// O7: Live queue for admin/barista (live stream: received, preparing, ready)
   Stream<List<Order>> liveQueue() {
-    final col = _ordersCol;
-    if (col == null) {
-      return Stream<List<Order>>.multi((controller) {
-        void emit() {
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  o.status == OrderStatus.received ||
-                  o.status == OrderStatus.preparing ||
-                  o.status == OrderStatus.ready)
-              .toList();
-          controller.add(local);
-        }
+    return Stream<List<Order>>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      List<Order> latestFirestore = const [];
+      bool hasFirestoreEmitted = col == null;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
 
-        emit();
-        final sub = _fallbackOrdersController.stream.listen((_) => emit());
-        controller.onCancel = () => sub.cancel();
-      });
-    }
-
-    return col
-        .where('status', whereIn: ['received', 'preparing', 'ready'])
-        .snapshots()
-        .map((s) {
-          final list = s.docs.map(Order.fromFirestore).toList();
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  o.status == OrderStatus.received ||
-                  o.status == OrderStatus.preparing ||
-                  o.status == OrderStatus.ready)
-              .toList();
-          final map = <String, Order>{};
-          for (final o in [...list, ...local]) {
-            map[o.id] = o;
-          }
-          final combined = map.values.toList();
-          combined.sort((a, b) => (a.createdAt ?? DateTime(0))
+      void emit() {
+        if (controller.isClosed) return;
+        final combined = _mergeOrders(latestFirestore)
+            .where((o) =>
+                o.status == OrderStatus.received ||
+                o.status == OrderStatus.preparing ||
+                o.status == OrderStatus.ready)
+            .toList()
+          ..sort((a, b) => (a.createdAt ?? DateTime(0))
               .compareTo(b.createdAt ?? DateTime(0)));
-          return combined;
-        })
-        .handleError((_) {
-          final local = _fallbackOrders.values
-              .where((o) =>
-                  o.status == OrderStatus.received ||
-                  o.status == OrderStatus.preparing ||
-                  o.status == OrderStatus.ready)
-              .toList();
-          return local;
-        });
+        if (hasFirestoreEmitted || combined.isNotEmpty) {
+          controller.add(combined);
+        }
+      }
+
+      emit();
+
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null) {
+        fsSub = col
+            .where('status', whereIn: ['received', 'preparing', 'ready'])
+            .snapshots()
+            .listen(
+              (s) {
+                hasFirestoreEmitted = true;
+                latestFirestore = s.docs.map(Order.fromFirestore).toList();
+                emit();
+              },
+              onError: (_) {
+                hasFirestoreEmitted = true;
+                emit();
+              },
+            );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
   }
 
-  /// O8: Advance order status with strict workflow validation
+  /// O8: Advance order status with strict workflow & payment validation.
+  ///
+  /// - Blocks transitioning from `received` to `preparing` while unpaid.
+  /// - Credits +1 loyalty stamp only when transitioning to `completed`.
   Future<void> advanceStatus(String id, OrderStatus next) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
+    bool awardedStamp = false;
+    String orderUserId = '';
+
     if (local != null) {
       final isValidTransition = switch (local.status) {
         OrderStatus.received =>
@@ -645,6 +846,14 @@ class OrderRepository {
       if (!isValidTransition) {
         throw OrderStateFailure(
           'Invalid transition from "${local.status.name}" to "${next.name}"',
+        );
+      }
+
+      if (local.status == OrderStatus.received &&
+          next == OrderStatus.preparing &&
+          local.paymentStatus != PaymentStatus.paid) {
+        throw const OrderStateFailure(
+          'Cannot start preparing an unpaid order. Please confirm payment first.',
         );
       }
 
@@ -667,127 +876,175 @@ class OrderRepository {
         }
       }
 
+      if (next == OrderStatus.completed && !local.stampEarned) {
+        awardedStamp = true;
+        orderUserId = local.userId;
+      }
+
       _fallbackOrders[id] = local.copyWith(
         status: next,
         paymentStatus: next == OrderStatus.completed
             ? PaymentStatus.paid
             : local.paymentStatus,
+        stampEarned:
+            next == OrderStatus.completed ? true : local.stampEarned,
         riderLat: nextRiderLat,
         riderLng: nextRiderLng,
         updatedAt: DateTime.now(),
       );
+      _unsyncedOrderIds.add(id);
       _notifyFallback();
-      return;
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
     }
 
     final col = _ordersCol;
-    if (col == null) return;
-    final docRef = col.doc(id);
-    final doc = await docRef.get();
-    if (!doc.exists) {
-      throw NotFoundFailure('Order not found: $id');
+    if (col != null) {
+      final docRef = col.doc(id);
+      try {
+        final doc = await docRef.get();
+        if (!doc.exists) {
+          if (local == null) {
+            throw NotFoundFailure('Order not found: $id');
+          }
+        } else {
+          final data = doc.data() ?? {};
+          final currentStatus = OrderStatus.fromString(
+            (data['status'] as String?) ?? 'received',
+          );
+          final currentPaymentStatus = PaymentStatus.fromString(
+            (data['paymentStatus'] as String?) ?? 'unpaid',
+          );
+
+          if (local == null) {
+            final isValidTransition = switch (currentStatus) {
+              OrderStatus.received =>
+                next == OrderStatus.preparing || next == OrderStatus.cancelled,
+              OrderStatus.preparing => next == OrderStatus.ready,
+              OrderStatus.ready => next == OrderStatus.completed,
+              OrderStatus.completed => false,
+              OrderStatus.cancelled => false,
+            };
+
+            if (!isValidTransition) {
+              throw OrderStateFailure(
+                'Invalid transition from "${currentStatus.name}" to "${next.name}"',
+              );
+            }
+
+            if (currentStatus == OrderStatus.received &&
+                next == OrderStatus.preparing &&
+                currentPaymentStatus != PaymentStatus.paid) {
+              throw const OrderStateFailure(
+                'Cannot start preparing an unpaid order. Please confirm payment first.',
+              );
+            }
+          }
+
+          final previouslyEarned = data['stampEarned'] as bool? ?? false;
+          if (next == OrderStatus.completed && !previouslyEarned) {
+            awardedStamp = true;
+            orderUserId = (data['userId'] as String?) ?? orderUserId;
+          }
+
+          await docRef.update({
+            'status': next.name,
+            if (next == OrderStatus.completed) ...{
+              'paymentStatus': PaymentStatus.paid.value,
+              'stampEarned': true,
+            },
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } on AppException {
+        rethrow;
+      } catch (e) {
+        if (local == null) {
+          throw ValidationFailure('Failed to advance order status: $e');
+        }
+      }
     }
 
-    final currentStatusStr = (doc.data()?['status'] as String?) ?? 'received';
-    final currentStatus = OrderStatus.fromString(currentStatusStr);
-
-    final isValidTransition = switch (currentStatus) {
-      OrderStatus.received =>
-        next == OrderStatus.preparing || next == OrderStatus.cancelled,
-      OrderStatus.preparing => next == OrderStatus.ready,
-      OrderStatus.ready => next == OrderStatus.completed,
-      OrderStatus.completed => false,
-      OrderStatus.cancelled => false,
-    };
-
-    if (!isValidTransition) {
-      throw OrderStateFailure(
-        'Invalid transition from "${currentStatus.name}" to "${next.name}"',
-      );
-    }
-
-    try {
-      await docRef.update({
-        'status': next.name,
-        if (next == OrderStatus.completed)
-          'paymentStatus': PaymentStatus.paid.value,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (e) {
-      throw ValidationFailure('Failed to advance order status: $e');
+    if (awardedStamp && orderUserId.isNotEmpty) {
+      await _adjustFirestoreUserStamps(orderUserId, 1);
     }
   }
 
   /// O9: Get completed orders for today (for sales summary calculation)
   Future<List<Order>> getCompletedToday(DateTime startOfDay) async {
+    await _ensureFallbackLoaded();
     final col = _ordersCol;
     if (col == null) {
       return _fallbackOrders.values
           .where((o) =>
               o.status == OrderStatus.completed &&
-              o.createdAt != null &&
-              !o.createdAt!.isBefore(startOfDay))
+              (o.updatedAt ?? o.createdAt) != null &&
+              !(o.updatedAt ?? o.createdAt)!.isBefore(startOfDay))
           .toList();
     }
     try {
       final snapshot = await col
           .where('status', isEqualTo: OrderStatus.completed.name)
-          .where('createdAt',
-              isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay))
           .get();
       final firestoreList = snapshot.docs.map(Order.fromFirestore).toList();
-      final fallbackList = _fallbackOrders.values
-          .where((o) =>
-              o.status == OrderStatus.completed &&
-              o.createdAt != null &&
-              !o.createdAt!.isBefore(startOfDay))
-          .toList();
-      final merged = <String, Order>{};
-      for (final o in [...firestoreList, ...fallbackList]) {
-        merged[o.id] = o;
-      }
-      return merged.values.toList();
-    } catch (e) {
+      final merged = _mergeOrders(firestoreList).where((o) {
+        if (o.status != OrderStatus.completed) return false;
+        final ts = o.createdAt ?? o.updatedAt;
+        return ts != null && !ts.isBefore(startOfDay);
+      }).toList();
+      return merged;
+    } catch (_) {
       return _fallbackOrders.values
           .where((o) =>
               o.status == OrderStatus.completed &&
-              o.createdAt != null &&
-              !o.createdAt!.isBefore(startOfDay))
+              (o.createdAt ?? o.updatedAt) != null &&
+              !(o.createdAt ?? o.updatedAt)!.isBefore(startOfDay))
           .toList();
     }
   }
 
   /// O10: Stream all orders across every status (received, preparing, ready, completed, cancelled)
   Stream<List<Order>> watchAllOrders() {
-    List<Order> sortNewestFirst(Iterable<Order> orders) {
-      final list = orders.toList();
-      list.sort(
-        (a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)),
-      );
-      return list;
-    }
+    return Stream<List<Order>>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      List<Order> latestFirestore = const [];
+      bool hasFirestoreEmitted = col == null;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
 
-    final col = _ordersCol;
-    if (col == null) {
-      return Stream<List<Order>>.multi((controller) {
-        void emit() => controller.add(sortNewestFirst(_fallbackOrders.values));
-        emit();
-        final sub = _fallbackOrdersController.stream.listen((_) => emit());
-        controller.onCancel = () => sub.cancel();
-      });
-    }
+      void emit() {
+        if (controller.isClosed) return;
+        final merged = _mergeOrders(latestFirestore)..sort(_compareNewestFirst);
+        if (hasFirestoreEmitted || merged.isNotEmpty) {
+          controller.add(merged);
+        }
+      }
 
-    return col
-        .snapshots()
-        .map((s) {
-          final list = s.docs.map(Order.fromFirestore).toList();
-          final map = <String, Order>{};
-          for (final o in [...list, ..._fallbackOrders.values]) {
-            map[o.id] = o;
-          }
-          return sortNewestFirst(map.values);
-        })
-        .handleError((_) => sortNewestFirst(_fallbackOrders.values));
+      emit();
+
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null) {
+        fsSub = col.snapshots().listen(
+          (s) {
+            hasFirestoreEmitted = true;
+            latestFirestore = s.docs.map(Order.fromFirestore).toList();
+            emit();
+          },
+          onError: (_) {
+            hasFirestoreEmitted = true;
+            emit();
+          },
+        );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
   }
 
   /// O11: Assign driver to order atomically (prevents two drivers claiming the same order)
@@ -797,6 +1054,7 @@ class OrderRepository {
     required String driverName,
     String? driverPhone,
   }) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[orderId];
     if (local != null) {
       if (local.driverId != null &&
@@ -813,7 +1071,11 @@ class OrderRepository {
         driverStatus: 'assigned',
         updatedAt: DateTime.now(),
       );
+      _unsyncedOrderIds.add(orderId);
       _notifyFallback();
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
     }
 
     final fs = firestore;
@@ -856,13 +1118,18 @@ class OrderRepository {
 
   /// O12: Record cash payment receipt (for cashier / staff)
   Future<void> markPaymentPaid(String orderId, {String? handledBy}) async {
+    await _ensureFallbackLoaded();
     final local = _fallbackOrders[orderId];
     if (local != null) {
       _fallbackOrders[orderId] = local.copyWith(
         paymentStatus: PaymentStatus.paid,
         updatedAt: DateTime.now(),
       );
+      _unsyncedOrderIds.add(orderId);
       _notifyFallback();
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
     }
 
     final col = _ordersCol;
