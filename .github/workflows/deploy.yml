@@ -36,6 +36,8 @@ jobs:
           flutter analyze
           flutter test
           flutter build web --release --base-href "/orderacoffee/" \
+            --dart-define=STRIPE_PUBLIC_KEY="${{ secrets.STRIPE_PUBLIC_KEY }}" \
+            --dart-define=STRIPE_SECRET_KEY="${{ secrets.STRIPE_SECRET_KEY }}" \
             --dart-define=PAYMONGO_PUBLIC_KEY="${{ secrets.PAYMONGO_PUBLIC_KEY }}" \
             --dart-define=PAYMONGO_SECRET_KEY="${{ secrets.PAYMONGO_SECRET_KEY }}"
           cp build/web/index.html build/web/404.html

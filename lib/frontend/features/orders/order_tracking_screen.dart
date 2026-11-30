@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
 import 'package:orderacoffee/backend/services/receipt_email_service.dart';
+import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/menu/menu_provider.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
@@ -20,6 +22,7 @@ import 'package:orderacoffee/frontend/widgets/cup_icon.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
 import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
 import 'package:orderacoffee/frontend/widgets/scooter_delivery_graphic.dart';
+import 'package:orderacoffee/frontend/widgets/stripe_payment_sheet.dart';
 import 'orders_provider.dart';
 import 'rating_provider.dart';
 
@@ -37,6 +40,12 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
 
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   bool _ratingShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(StripeConfig.loadRuntimeKeys());
+  }
 
   String _formatOrderCode(String id) {
     if (id.isEmpty) return 'Order #BB2456';
@@ -422,6 +431,186 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                 ),
                               ],
                             ),
+                          ),
+                        ],
+
+                        // Stripe Payment Card (for pending / unpaid / failed Stripe orders)
+                        if (order.payment.isStripe &&
+                            (order.paymentStatus == PaymentStatus.pending ||
+                                order.paymentStatus == PaymentStatus.unpaid ||
+                                order.paymentStatus == PaymentStatus.failed) &&
+                            order.status != OrderStatus.cancelled) ...[
+                          StatefulBuilder(
+                            builder: (context, setPayCardState) {
+                              var isBusy = false;
+                              final intentId = order.stripePaymentIntentId ?? '';
+                              final isLiveIntent = StripeConfig.isConfigured &&
+                                  intentId.isNotEmpty &&
+                                  !intentId.startsWith('pi_test_');
+                              final isFailed =
+                                  order.paymentStatus == PaymentStatus.failed;
+
+                              Future<void> openStripeSheet() async {
+                                setPayCardState(() => isBusy = true);
+                                try {
+                                  final cached =
+                                      ref.read(ordersProvider).lastStripeIntent;
+                                  final intent = (cached != null &&
+                                          cached.orderId == order.id &&
+                                          !cached.isSimulated ==
+                                              StripeConfig.isConfigured)
+                                      ? cached
+                                      : await ref
+                                          .read(ordersProvider.notifier)
+                                          .createOrRefreshStripeIntent(order);
+                                  if (!context.mounted) return;
+                                  setPayCardState(() => isBusy = false);
+                                  await showStripePaymentSheet(
+                                    context: context,
+                                    ref: ref,
+                                    orderId: order.id,
+                                    initialIntent: intent,
+                                    amount: order.total,
+                                  );
+                                } finally {
+                                  if (context.mounted) {
+                                    setPayCardState(() => isBusy = false);
+                                  }
+                                }
+                              }
+
+                              Future<void> verifyStripeStatus() async {
+                                setPayCardState(() => isBusy = true);
+                                try {
+                                  final status = await ref
+                                      .read(ordersProvider.notifier)
+                                      .verifyStripePayment(
+                                        order.id,
+                                        intentId,
+                                      );
+                                  if (!context.mounted) return;
+                                  final message = switch (status) {
+                                    PaymentStatus.paid =>
+                                      'Payment verified via Stripe!',
+                                    PaymentStatus.failed =>
+                                      'Stripe reported this payment as failed or cancelled.',
+                                    _ =>
+                                      'Payment is still awaiting completion on Stripe.',
+                                  };
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(message),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                } finally {
+                                  if (context.mounted) {
+                                    setPayCardState(() => isBusy = false);
+                                  }
+                                }
+                              }
+
+                              return Container(
+                                padding: const EdgeInsets.all(18),
+                                margin: const EdgeInsets.only(bottom: 16),
+                                decoration: BoxDecoration(
+                                  color: cardBg,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: (isFailed
+                                            ? AppColors.bad
+                                            : AppColors.warn)
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.2 : 0.05,
+                                      ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          isFailed
+                                              ? Icons.error_outline_rounded
+                                              : Icons.credit_card_rounded,
+                                          color: isFailed
+                                              ? AppColors.bad
+                                              : AppColors.warn,
+                                          size: 22,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            isFailed
+                                                ? 'Stripe Payment Failed — Retry'
+                                                : 'Complete Stripe Payment',
+                                            style: GoogleFonts.figtree(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
+                                              color: inkCol,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      (order.stripePaymentFailureReason ?? '')
+                                              .isNotEmpty
+                                          ? order.stripePaymentFailureReason!
+                                          : 'Complete your card or wallet payment via Stripe so baristas can start preparing your order.',
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 12.5,
+                                        color: isFailed
+                                            ? AppColors.bad
+                                            : muteCol,
+                                      ),
+                                    ),
+                                    if (intentId.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'PaymentIntent: $intentId',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 11,
+                                          color: muteCol,
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 14),
+                                    BrandButton(
+                                      label: isFailed
+                                          ? 'Retry Stripe Payment'
+                                          : 'Pay with Stripe',
+                                      trailing: peso(order.total),
+                                      isLoading: isBusy,
+                                      onPressed:
+                                          isBusy ? null : openStripeSheet,
+                                    ),
+                                    if (isLiveIntent) ...[
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: GhostButton(
+                                          label: 'Verify Stripe Status',
+                                          icon: Icons.verified_rounded,
+                                          onPressed: isBusy
+                                              ? null
+                                              : verifyStripeStatus,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ],
 

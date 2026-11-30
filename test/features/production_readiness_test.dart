@@ -11,9 +11,221 @@ import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
 import 'package:orderacoffee/backend/services/receipt_email_service.dart';
+import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/frontend/features/cart/cart_provider.dart';
 
 void main() {
+  group('Stripe Integration & Webhook Architecture Tests', () {
+    final stripe = StripeService();
+
+    const stripeDraft = OrderDraft(
+      userId: 'user_stripe_1',
+      userName: 'Juan Dela Cruz',
+      userEmail: 'juan@cafego.ph',
+      items: [
+        OrderItem(
+          itemId: 'cappuccino',
+          name: 'Cappuccino',
+          qty: 2,
+          unitPrice: 140,
+        ),
+      ],
+      type: OrderType.delivery,
+      address: 'BGC High Street, Taguig',
+      payment: PaymentMethod.stripe,
+      subtotal: 280,
+      deliveryFee: kStandardDeliveryFee,
+      discount: 0,
+    );
+
+    test('buildPaymentIntentFormParams formats centavos, PHP currency, and metadata', () {
+      final params = stripe.buildPaymentIntentFormParams(
+        orderId: 'ORD-STRIPE-1',
+        draft: stripeDraft,
+      );
+
+      // (280 + 45) * 100 = 32500 centavos
+      expect(params['amount'], '32500');
+      expect(params['currency'], 'php');
+      expect(params['automatic_payment_methods[enabled]'], 'true');
+      expect(params['receipt_email'], 'juan@cafego.ph');
+      expect(params['metadata[orderId]'], 'ORD-STRIPE-1');
+      expect(params['metadata[userId]'], 'user_stripe_1');
+      expect(params['metadata[orderType]'], 'delivery');
+    });
+
+    test('createPaymentIntent returns simulated sandbox intent when unconfigured', () async {
+      final intent = await stripe.createPaymentIntent(
+        orderId: 'ORD-STRIPE-SANDBOX',
+        draft: stripeDraft,
+      );
+      expect(intent.id, startsWith('pi_test_'));
+      expect(intent.clientSecret, contains('_secret_sandbox'));
+      expect(intent.orderId, 'ORD-STRIPE-SANDBOX');
+      expect(intent.amountCentavos, 32500);
+      expect(intent.isSimulated, isTrue);
+    });
+
+    test('createPaymentIntent sends POST to Stripe payment_intents API when configured', () async {
+      addTearDown(StripeConfig.clearRuntimeKeys);
+      await StripeConfig.setRuntimeSecretKey('sk_test_mock_stripe');
+
+      Uri? capturedUri;
+      String? capturedAuth;
+      String? capturedIdempotency;
+      Map<String, String>? capturedFields;
+
+      final mockClient = MockClient((request) async {
+        capturedUri = request.url;
+        capturedAuth =
+            request.headers['authorization'] ?? request.headers['Authorization'];
+        capturedIdempotency = request.headers['Idempotency-Key'] ??
+            request.headers['idempotency-key'];
+        capturedFields = request.bodyFields;
+        return http.Response(
+          jsonEncode({
+            'id': 'pi_live_test_123',
+            'client_secret': 'pi_live_test_123_secret_abc',
+            'amount': 32500,
+            'currency': 'php',
+            'status': 'requires_payment_method',
+          }),
+          200,
+        );
+      });
+
+      final liveService = StripeService(httpClient: mockClient);
+      final intent = await liveService.createPaymentIntent(
+        orderId: 'ORD-STRIPE-LIVE',
+        draft: stripeDraft,
+      );
+
+      expect(
+        capturedUri.toString(),
+        'https://api.stripe.com/v1/payment_intents',
+      );
+      expect(capturedAuth, 'Bearer sk_test_mock_stripe');
+      expect(capturedIdempotency, 'cafego_pi_ORD-STRIPE-LIVE');
+      expect(capturedFields?['amount'], '32500');
+      expect(capturedFields?['currency'], 'php');
+      expect(capturedFields?['metadata[orderId]'], 'ORD-STRIPE-LIVE');
+      expect(intent.id, 'pi_live_test_123');
+      expect(intent.clientSecret, 'pi_live_test_123_secret_abc');
+      expect(intent.isSimulated, isFalse);
+      expect(intent.apiError, isNull);
+    });
+
+    test('retrievePaymentIntentStatus maps succeeded and failed statuses', () async {
+      addTearDown(StripeConfig.clearRuntimeKeys);
+      await StripeConfig.setRuntimeSecretKey('sk_test_mock_stripe');
+
+      final mockClient = MockClient((request) async {
+        if (request.url.path.endsWith('/pi_ok')) {
+          return http.Response(
+            jsonEncode({
+              'id': 'pi_ok',
+              'status': 'succeeded',
+              'latest_charge': 'ch_ok_1',
+              'payment_method': 'pm_card_1',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'id': 'pi_fail',
+            'status': 'requires_payment_method',
+            'last_payment_error': {'message': 'Your card was declined.'},
+          }),
+          200,
+        );
+      });
+
+      final liveService = StripeService(httpClient: mockClient);
+
+      final okCheck = await liveService.retrievePaymentIntentStatus('pi_ok');
+      expect(okCheck.paymentStatus, PaymentStatus.paid);
+      expect(okCheck.paymentId, 'ch_ok_1');
+      expect(okCheck.paymentMethodId, 'pm_card_1');
+
+      final failCheck = await liveService.retrievePaymentIntentStatus('pi_fail');
+      expect(failCheck.paymentStatus, PaymentStatus.failed);
+      expect(failCheck.failureReason, 'Your card was declined.');
+    });
+
+    test('verifyWebhookSignature validates Stripe-Signature HMAC-SHA256', () {
+      const secret = 'whsec_test_stripe_secret';
+      const rawBody =
+          '{"id":"evt_stripe_1","type":"payment_intent.succeeded","data":{"object":{"id":"pi_1"}}}';
+      const timestamp = '1730000000';
+
+      const signedPayload = '$timestamp.$rawBody';
+      final digest = Hmac(sha256, utf8.encode(secret))
+          .convert(utf8.encode(signedPayload))
+          .toString();
+      final header = 't=$timestamp,v1=$digest';
+
+      expect(
+        StripeService.verifyWebhookSignature(
+          rawPayload: rawBody,
+          signatureHeader: header,
+          webhookSecret: secret,
+        ),
+        isTrue,
+      );
+
+      expect(
+        StripeService.verifyWebhookSignature(
+          rawPayload: rawBody,
+          signatureHeader: 't=$timestamp,v1=tampered_signature',
+          webhookSecret: secret,
+        ),
+        isFalse,
+      );
+    });
+
+    test('parseWebhookEvent extracts orderId, paymentIntentId, and status', () {
+      final succeededBody = {
+        'id': 'evt_101',
+        'type': 'payment_intent.succeeded',
+        'data': {
+          'object': {
+            'id': 'pi_abc123',
+            'latest_charge': 'ch_xyz987',
+            'payment_method': 'pm_visa_4242',
+            'metadata': {'orderId': 'ORD-STRIPE-777'},
+          },
+        },
+      };
+
+      final parsed = StripeService.parseWebhookEvent(succeededBody);
+      expect(parsed, isNotNull);
+      expect(parsed!.eventType, 'payment_intent.succeeded');
+      expect(parsed.orderId, 'ORD-STRIPE-777');
+      expect(parsed.paymentIntentId, 'pi_abc123');
+      expect(parsed.paymentId, 'ch_xyz987');
+      expect(parsed.paymentMethodId, 'pm_visa_4242');
+      expect(parsed.paymentStatus, PaymentStatus.paid);
+
+      final failedBody = {
+        'id': 'evt_102',
+        'type': 'payment_intent.payment_failed',
+        'data': {
+          'object': {
+            'id': 'pi_fail_1',
+            'last_payment_error': {'message': 'Insufficient funds'},
+            'metadata': {'orderId': 'ORD-STRIPE-778'},
+          },
+        },
+      };
+
+      final parsedFail = StripeService.parseWebhookEvent(failedBody);
+      expect(parsedFail, isNotNull);
+      expect(parsedFail!.paymentStatus, PaymentStatus.failed);
+      expect(parsedFail.failureReason, 'Insufficient funds');
+    });
+  });
+
   group('PayMongo Integration & Webhook Architecture Tests', () {
     final paymongo = PayMongoService();
 

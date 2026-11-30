@@ -80,7 +80,11 @@ class ReceiptEmailService {
   String buildPlainTextReceipt(Order order) {
     final buf = StringBuffer();
     final subtotal = order.computedSubtotal;
-    final payRef = order.paymongoPaymentId ?? order.paymongoCheckoutId ?? '';
+    final payRef = order.stripePaymentId ??
+        order.stripePaymentIntentId ??
+        order.paymongoPaymentId ??
+        order.paymongoCheckoutId ??
+        '';
 
     buf.writeln('CafeGO Cebu — Digital Official Receipt');
     buf.writeln('======================================');
@@ -119,7 +123,7 @@ class ReceiptEmailService {
       'Payment Status: ${order.paymentStatus.value.toUpperCase()}',
     );
     if (payRef.isNotEmpty) {
-      buf.writeln('PayMongo Reference: $payRef');
+      buf.writeln('Payment Reference: $payRef');
     }
     buf.writeln('');
     buf.writeln('Thank you for brewing with CafeGO Cebu!');
@@ -137,7 +141,11 @@ class ReceiptEmailService {
 
   String buildHtmlReceipt(Order order) {
     final subtotal = order.computedSubtotal;
-    final payRef = order.paymongoPaymentId ?? order.paymongoCheckoutId ?? '';
+    final payRef = order.stripePaymentId ??
+        order.stripePaymentIntentId ??
+        order.paymongoPaymentId ??
+        order.paymongoCheckoutId ??
+        '';
     final isPaid = order.paymentStatus == PaymentStatus.paid;
 
     final itemRows = order.items.map((item) {
@@ -182,7 +190,7 @@ class ReceiptEmailService {
     <strong>Payment:</strong> ${_escapeHtml(order.payment.label)} &bull;
     <strong style="color:${isPaid ? '#2E7D32' : '#B26A00'};">${_escapeHtml(order.paymentStatus.value.toUpperCase())}</strong>
   </p>
-  ${payRef.isNotEmpty ? '<p style="margin:0 0 8px 0;font-size:12px;color:#6E5A4F;">PayMongo Ref: ${_escapeHtml(payRef)}</p>' : ''}
+  ${payRef.isNotEmpty ? '<p style="margin:0 0 8px 0;font-size:12px;color:#6E5A4F;">Payment Ref: ${_escapeHtml(payRef)}</p>' : ''}
   <p style="margin:12px 0 0 0;font-size:12px;color:#6E5A4F;">Thank you for ordering with CafeGO Cebu!</p>
 </div>''';
   }

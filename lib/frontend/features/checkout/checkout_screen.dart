@@ -1,22 +1,20 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
-import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
-import 'package:orderacoffee/backend/services/paymongo_service.dart';
+import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
 import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
+import 'package:orderacoffee/frontend/widgets/stripe_payment_sheet.dart';
 import '../auth/auth_provider.dart';
 import '../cart/cart_provider.dart';
 import '../orders/orders_provider.dart';
@@ -81,7 +79,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(PayMongoConfig.loadRuntimeKeys());
+    unawaited(StripeConfig.loadRuntimeKeys());
     final profile = ref.read(authProvider).profile;
     _receiptEmail = profile?.email ?? '';
     _arrivalPrimaryPhone = profile?.phone ?? '';
@@ -113,19 +111,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   PaymentMethod get _effectivePayment {
     if (_selectedType == OrderType.pickup) {
-      // For Pickup (both To-Go and Dine-In), force GCash (Online Payment)
-      return PaymentMethod.gcash;
+      // For Pickup (both To-Go and Dine-In), require online Stripe payment.
+      return PaymentMethod.stripe;
     }
-    if (_selectedPayment != null) {
-      if (_selectedType == OrderType.delivery &&
-          _selectedPayment == PaymentMethod.counter) {
-        return PaymentMethod.cash;
-      }
+    if (_selectedPayment == PaymentMethod.cash ||
+        _selectedPayment == PaymentMethod.stripe) {
       return _selectedPayment!;
     }
-    return _selectedType == OrderType.delivery
-        ? PaymentMethod.cash
-        : PaymentMethod.gcash;
+    return PaymentMethod.cash;
   }
 
   bool _isFormValid() {
@@ -496,16 +489,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
       if (!mounted) return;
 
-      final paymongoSession = ref.read(ordersProvider).lastPaymongoSession;
-      if (paymentMethod.isPayMongo && paymongoSession != null) {
-        if (!paymongoSession.isSimulated &&
-            paymongoSession.checkoutUrl.isNotEmpty) {
-          unawaited(openExternalUrl(paymongoSession.checkoutUrl, newTab: true));
-        }
-        await _showPayMongoAuthorizationSheet(
+      final stripeIntent = ref.read(ordersProvider).lastStripeIntent;
+      if (paymentMethod.isStripe && stripeIntent != null) {
+        await showStripePaymentSheet(
+          context: context,
+          ref: ref,
           orderId: orderId,
-          session: paymongoSession,
-          paymentMethod: paymentMethod,
+          initialIntent: stripeIntent,
           amount: draft.total,
         );
       }
@@ -533,552 +523,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         );
       }
     }
-  }
-
-  Future<void> _showPayMongoAuthorizationSheet({
-    required String orderId,
-    required PayMongoCheckoutSession session,
-    required PaymentMethod paymentMethod,
-    required double amount,
-  }) async {
-    final userPhone = ref.read(authProvider).profile?.phone ?? '';
-    final mobileCtrl = TextEditingController(text: userPhone);
-    final cardNameCtrl =
-        TextEditingController(text: ref.read(authProvider).profile?.name ?? '');
-    final cardNumCtrl = TextEditingController();
-    final cardExpCtrl = TextEditingController();
-    final cardCvcCtrl = TextEditingController();
-    final secretKeyCtrl =
-        TextEditingController(text: PayMongoConfig.effectiveSecretKey);
-
-    PayMongoCheckoutSession activeSession = session;
-    bool isAuthorizing = false;
-    bool showApiKeyBox = false;
-    String? gatewayError = session.apiError;
-    Timer? pollTimer;
-    bool isDisposed = false;
-
-    void startPollingIfLive(
-      BuildContext sheetCtx,
-      void Function(void Function()) setSheetState,
-    ) {
-      pollTimer?.cancel();
-      if (activeSession.isSimulated || !PayMongoConfig.isConfigured) return;
-      pollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-        if (isDisposed || !sheetCtx.mounted) {
-          pollTimer?.cancel();
-          return;
-        }
-        final status = await ref
-            .read(ordersProvider.notifier)
-            .verifyPayMongoPayment(orderId, activeSession.id);
-        if (isDisposed || !sheetCtx.mounted) return;
-        if (status == PaymentStatus.paid) {
-          pollTimer?.cancel();
-          Navigator.of(sheetCtx).pop();
-        } else if (status == PaymentStatus.failed) {
-          setSheetState(() {
-            gatewayError = 'PayMongo reported payment failed. Please retry.';
-          });
-        }
-      });
-    }
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            if (pollTimer == null &&
-                !activeSession.isSimulated &&
-                PayMongoConfig.isConfigured) {
-              startPollingIfLive(ctx, setSheetState);
-            }
-
-            final theme = Theme.of(ctx);
-            final isDark = theme.brightness == Brightness.dark;
-            final cardBg = isDark ? AppColors.cardDark : Colors.white;
-            final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
-            final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
-            final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
-
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(ctx).viewInsets.bottom,
-              ),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppColors.ok.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(
-                                  Icons.verified_user_rounded,
-                                  color: AppColors.ok,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'PayMongo Checkout',
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                      color: inkCol,
-                                    ),
-                                  ),
-                                  Text(
-                                    activeSession.isSimulated
-                                        ? 'Sandbox Gateway (${paymentMethod.label})'
-                                        : 'Live PayMongo API (${paymentMethod.label})',
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 11.5,
-                                      color: muteCol,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: Icon(Icons.close_rounded, color: muteCol),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: lineCol),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Method',
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 13,
-                                    color: muteCol,
-                                  ),
-                                ),
-                                Text(
-                                  paymentMethod.label,
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: inkCol,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Amount Due',
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 13,
-                                    color: muteCol,
-                                  ),
-                                ),
-                                Text(
-                                  peso(amount),
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: inkCol,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Session: ${activeSession.id}',
-                              style: GoogleFonts.figtree(
-                                fontSize: 11.5,
-                                color: muteCol,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    activeSession.checkoutUrl,
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 11,
-                                      color: muteCol,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Copy Checkout URL',
-                                  icon: Icon(
-                                    Icons.copy_rounded,
-                                    size: 16,
-                                    color: muteCol,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 28,
-                                    minHeight: 28,
-                                  ),
-                                  onPressed: () {
-                                    Clipboard.setData(
-                                      ClipboardData(
-                                        text: activeSession.checkoutUrl,
-                                      ),
-                                    );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'PayMongo checkout URL copied!',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      if (!activeSession.isSimulated) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.ok.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppColors.ok.withValues(alpha: 0.35),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.sync_rounded,
-                                color: AppColors.ok,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Complete payment on the PayMongo page. This screen checks PayMongo automatically every 3 seconds.',
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 12,
-                                    color: inkCol,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Center(
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: lineCol),
-                            ),
-                            child: QrImageView(
-                              data: activeSession.checkoutUrl,
-                              version: QrVersions.auto,
-                              size: 136,
-                            ),
-                          ),
-                        ),
-                      ] else if (paymentMethod == PaymentMethod.card) ...[
-                        TextField(
-                          controller: cardNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Cardholder Name',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: cardNumCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Card Number (Visa / Mastercard)',
-                            hintText: '4242 •••• •••• 4242',
-                            prefixIcon: Icon(Icons.credit_card_rounded),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: cardExpCtrl,
-                                keyboardType: TextInputType.datetime,
-                                decoration: const InputDecoration(
-                                  labelText: 'MM/YY',
-                                  hintText: '12/28',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextField(
-                                controller: cardCvcCtrl,
-                                keyboardType: TextInputType.number,
-                                obscureText: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'CVC',
-                                  hintText: '123',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ] else ...[
-                        Center(
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: lineCol),
-                            ),
-                            child: QrImageView(
-                              data: activeSession.checkoutUrl,
-                              version: QrVersions.auto,
-                              size: 136,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: mobileCtrl,
-                          keyboardType: TextInputType.phone,
-                          decoration: InputDecoration(
-                            labelText: '${paymentMethod.label} Mobile Number',
-                            hintText: '+63 9XX XXX XXXX',
-                            prefixIcon: const Icon(Icons.phone_android_rounded),
-                          ),
-                        ),
-                      ],
-                      if (gatewayError != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          gatewayError!,
-                          style: GoogleFonts.figtree(
-                            fontSize: 12,
-                            color: AppColors.bad,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                      if (activeSession.isSimulated) ...[
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () {
-                              setSheetState(
-                                () => showApiKeyBox = !showApiKeyBox,
-                              );
-                            },
-                            icon: const Icon(Icons.vpn_key_outlined, size: 16),
-                            label: Text(
-                              showApiKeyBox
-                                  ? 'Hide PayMongo API Key Setup'
-                                  : 'Connect Live PayMongo Secret Key',
-                              style: GoogleFonts.figtree(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (showApiKeyBox) ...[
-                          TextField(
-                            controller: secretKeyCtrl,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'PayMongo Secret Key (sk_test_ / sk_live_)',
-                              hintText: 'sk_test_...',
-                              prefixIcon: Icon(Icons.key_rounded),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          GhostButton(
-                            label: 'Save Key & Create Live PayMongo Session',
-                            icon: Icons.open_in_new_rounded,
-                            onPressed: isAuthorizing
-                                ? null
-                                : () async {
-                                    final key = secretKeyCtrl.text.trim();
-                                    if (!key.startsWith('sk_')) {
-                                      setSheetState(() {
-                                        gatewayError =
-                                            'Enter a valid PayMongo secret key starting with sk_test_ or sk_live_.';
-                                      });
-                                      return;
-                                    }
-                                    setSheetState(() {
-                                      isAuthorizing = true;
-                                      gatewayError = null;
-                                    });
-                                    await PayMongoConfig.setRuntimeSecretKey(
-                                      key,
-                                    );
-                                    final order = await ref
-                                        .read(orderRepositoryProvider)
-                                        .getOrder(orderId);
-                                    final refreshed = await ref
-                                        .read(ordersProvider.notifier)
-                                        .createOrRefreshPayMongoSession(order);
-                                    if (!ctx.mounted) return;
-                                    setSheetState(() {
-                                      isAuthorizing = false;
-                                      activeSession = refreshed;
-                                      gatewayError = refreshed.apiError;
-                                    });
-                                    if (!refreshed.isSimulated &&
-                                        refreshed.checkoutUrl.isNotEmpty) {
-                                      startPollingIfLive(ctx, setSheetState);
-                                      await openExternalUrl(
-                                        refreshed.checkoutUrl,
-                                        newTab: true,
-                                      );
-                                    }
-                                  },
-                          ),
-                        ],
-                      ],
-                      const SizedBox(height: 14),
-                      if (!activeSession.isSimulated &&
-                          PayMongoConfig.isConfigured) ...[
-                        BrandButton(
-                          label: 'Open PayMongo (${paymentMethod.label})',
-                          trailing: peso(amount),
-                          onPressed: () {
-                            openExternalUrl(
-                              activeSession.checkoutUrl,
-                              newTab: true,
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        GhostButton(
-                          label: 'Verify Live PayMongo Status',
-                          icon: Icons.refresh_rounded,
-                          onPressed: isAuthorizing
-                              ? null
-                              : () async {
-                                  setSheetState(() {
-                                    isAuthorizing = true;
-                                    gatewayError = null;
-                                  });
-                                  final status = await ref
-                                      .read(ordersProvider.notifier)
-                                      .verifyPayMongoPayment(
-                                        orderId,
-                                        activeSession.id,
-                                      );
-                                  if (!ctx.mounted) return;
-                                  setSheetState(() => isAuthorizing = false);
-                                  if (status == PaymentStatus.paid) {
-                                    pollTimer?.cancel();
-                                    Navigator.of(ctx).pop();
-                                  } else {
-                                    setSheetState(() {
-                                      gatewayError =
-                                          'Payment still ${status.name}. Complete payment in the PayMongo tab.';
-                                    });
-                                  }
-                                },
-                        ),
-                      ] else ...[
-                        BrandButton(
-                          label: 'Authorize Payment Now',
-                          trailing: peso(amount),
-                          isLoading: isAuthorizing,
-                          onPressed: isAuthorizing
-                              ? null
-                              : () async {
-                                  if (paymentMethod == PaymentMethod.card &&
-                                      cardNumCtrl.text.trim().isNotEmpty &&
-                                      cardNumCtrl.text
-                                              .replaceAll(RegExp(r'\D'), '')
-                                              .length <
-                                          12) {
-                                    setSheetState(() {
-                                      gatewayError =
-                                          'Enter a valid card number or leave blank for sandbox test.';
-                                    });
-                                    return;
-                                  }
-                                  setSheetState(() => isAuthorizing = true);
-                                  await ref
-                                      .read(ordersProvider.notifier)
-                                      .completePayMongoPayment(orderId);
-                                  if (ctx.mounted) Navigator.of(ctx).pop();
-                                },
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: Text(
-                            'Pay Later / Track Order (Pending)',
-                            style: GoogleFonts.figtree(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: muteCol,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      isDisposed = true;
-      pollTimer?.cancel();
-    });
   }
 
   @override
@@ -1116,18 +560,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
     final bgCol = isDark ? AppColors.bgDark : AppColors.bgLight;
 
-    final availablePaymentMethods = _selectedType == OrderType.delivery
-        ? const [
-            PaymentMethod.cash,
-            PaymentMethod.gcash,
-            PaymentMethod.maya,
-            PaymentMethod.card,
-          ]
-        : const [
-            PaymentMethod.gcash,
-            PaymentMethod.maya,
-            PaymentMethod.card,
-          ];
+    final availablePaymentMethods = const [
+      PaymentMethod.cash,
+      PaymentMethod.stripe,
+    ];
 
     return Scaffold(
       backgroundColor: bgCol,
@@ -1539,7 +975,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               ],
             ],
             const SizedBox(height: 14),
-            // Payment Info & PayMongo Selector Card
+            // Payment Info & Stripe Selector Card
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -1584,12 +1020,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           ? Icons.block_rounded
                           : switch (method) {
                               PaymentMethod.cash => Icons.payments_outlined,
-                              PaymentMethod.counter =>
-                                Icons.point_of_sale_rounded,
-                              PaymentMethod.gcash =>
-                                Icons.account_balance_wallet_outlined,
-                              PaymentMethod.maya => Icons.qr_code_2_rounded,
-                              PaymentMethod.card => Icons.credit_card_rounded,
+                              PaymentMethod.stripe => Icons.credit_card_rounded,
+                              _ => Icons.credit_card_rounded,
                             };
                       return ChoiceChip(
                         avatar: Icon(
@@ -1604,9 +1036,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         label: Text(
                           isCashDisabledForPickup
                               ? 'Cash (Online payment required)'
-                              : method.isPayMongo
-                                  ? '${method.label} (PayMongo)'
-                                  : method.label,
+                              : method.label,
                           style: GoogleFonts.figtree(
                             fontSize: 12.5,
                             fontWeight: isSelected
@@ -1632,9 +1062,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   const SizedBox(height: 8),
                   Text(
                     _selectedType == OrderType.pickup
-                        ? 'Cash payment is disabled for pickup orders. Instant authorization via ${paymentMethod.label} (PayMongo).'
-                        : paymentMethod.isPayMongo
-                            ? 'Instant payment authorization via PayMongo (${paymentMethod.label}). Kitchen starts preparing immediately once paid.'
+                        ? 'Cash payment is disabled for pickup orders. Instant authorization via ${paymentMethod.label}.'
+                        : paymentMethod.isOnlinePayment
+                            ? 'Instant payment authorization via Stripe (Card, Apple Pay, Google Pay). Kitchen starts preparing immediately once paid.'
                             : 'Order stays in queue until payment is confirmed by cashier/staff before preparation begins.',
                     style: GoogleFonts.figtree(
                       fontSize: 11.5,

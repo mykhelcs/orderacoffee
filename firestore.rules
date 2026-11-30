@@ -120,10 +120,21 @@ service cloud.firestore {
           (resource.data.status == 'received' &&
            request.resource.data.status == 'cancelled' &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-          // Customer updating PayMongo online payment session/status (blocked for cash/counter)
-          (resource.data.payment in ['gcash', 'maya', 'card'] &&
-           resource.data.paymentStatus in ['unpaid', 'pending'] &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paymentStatus', 'paymongoCheckoutId', 'paymongoCheckoutUrl', 'paymongoPaymentId', 'updatedAt']))
+          // Customer updating Stripe or legacy PayMongo online payment status (blocked for cash/counter)
+          (resource.data.payment in ['stripe', 'gcash', 'maya', 'card'] &&
+           resource.data.paymentStatus in ['unpaid', 'pending', 'failed'] &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'paymentStatus',
+             'stripePaymentIntentId',
+             'stripePaymentId',
+             'stripePaymentMethodId',
+             'stripePaymentFailureReason',
+             'paidAt',
+             'paymongoCheckoutId',
+             'paymongoCheckoutUrl',
+             'paymongoPaymentId',
+             'updatedAt'
+           ]))
         )
       );
       allow delete: if isStaffOrAdmin();

@@ -14,6 +14,7 @@ import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/backend/repositories/auth_repository.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
+import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/backend/services/security.dart';
 import 'package:orderacoffee/backend/services/smtp_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
@@ -120,6 +121,44 @@ void main() {
       await service.sendOtpEmail(recipientEmail: 'user@example.com', otpCode: '123456');
       expect(capturedServer, isNotNull);
       expect(capturedServer!.allowInsecure, isFalse);
+    });
+
+    test('Stripe PaymentIntent orderId matches Firestore order ID', () async {
+      final fakeFs = FakeFirebaseFirestore();
+      final repo = OrderRepository(firestore: fakeFs);
+      final notifier = OrdersNotifier(
+        repo,
+        PayMongoService(),
+        null,
+        null,
+        StripeService(),
+      );
+
+      const draft = OrderDraft(
+        userId: 'cust-stripe-1',
+        userName: 'Customer Stripe',
+        items: [
+          OrderItem(
+            itemId: 'latte',
+            name: 'Latte',
+            qty: 1,
+            unitPrice: 150.0,
+          ),
+        ],
+        type: OrderType.pickup,
+        payment: PaymentMethod.stripe,
+        subtotal: 150.0,
+      );
+
+      final createdId = await notifier.placeOrder(draft);
+      final intent = notifier.state.lastStripeIntent;
+      expect(intent, isNotNull);
+      expect(intent!.orderId, equals(createdId));
+
+      final storedDoc = await fakeFs.collection('orders').doc(createdId).get();
+      expect(storedDoc.exists, isTrue);
+      expect(storedDoc.data()?['stripePaymentIntentId'], equals(intent.id));
+      expect(storedDoc.data()?['payment'], equals('stripe'));
     });
 
     test('PayMongo checkout session referenceNumber matches Firestore order ID', () async {

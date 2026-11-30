@@ -6,12 +6,17 @@ import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
 import 'package:orderacoffee/backend/services/receipt_email_service.dart';
+import 'package:orderacoffee/backend/services/stripe_service.dart';
 import '../auth/auth_provider.dart';
 
 // ─── Production Repository & Service Providers ───────────────────────────────
 
 final orderRepositoryProvider = Provider<OrderRepository>((ref) {
   return OrderRepository();
+});
+
+final stripeServiceProvider = Provider<StripeService>((ref) {
+  return StripeService();
 });
 
 final paymongoServiceProvider = Provider<PayMongoService>((ref) {
@@ -62,21 +67,25 @@ class OrdersState {
     this.trackingOrderId,
     this.isPlacingOrder = false,
     this.lastPaymongoSession,
+    this.lastStripeIntent,
     this.error,
   });
 
   final String? trackingOrderId;
   final bool isPlacingOrder;
   final PayMongoCheckoutSession? lastPaymongoSession;
+  final StripePaymentIntentResult? lastStripeIntent;
   final String? error;
 
   OrdersState copyWith({
     String? trackingOrderId,
     bool? isPlacingOrder,
     PayMongoCheckoutSession? lastPaymongoSession,
+    StripePaymentIntentResult? lastStripeIntent,
     String? error,
     bool clearTrackingOrderId = false,
     bool clearPaymongoSession = false,
+    bool clearStripeIntent = false,
     bool clearError = false,
   }) {
     return OrdersState(
@@ -87,6 +96,9 @@ class OrdersState {
       lastPaymongoSession: clearPaymongoSession
           ? null
           : (lastPaymongoSession ?? this.lastPaymongoSession),
+      lastStripeIntent: clearStripeIntent
+          ? null
+          : (lastStripeIntent ?? this.lastStripeIntent),
       error: clearError ? null : (error ?? this.error),
     );
   }
@@ -99,6 +111,7 @@ class OrdersState {
           trackingOrderId == other.trackingOrderId &&
           isPlacingOrder == other.isPlacingOrder &&
           lastPaymongoSession == other.lastPaymongoSession &&
+          lastStripeIntent == other.lastStripeIntent &&
           error == other.error;
 
   @override
@@ -106,6 +119,7 @@ class OrdersState {
         trackingOrderId,
         isPlacingOrder,
         lastPaymongoSession,
+        lastStripeIntent,
         error,
       );
 }
@@ -116,14 +130,17 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     PayMongoService? paymongo,
     this._ref,
     ReceiptEmailService? receiptEmailService,
+    StripeService? stripe,
   ])  : _paymongo = paymongo ?? PayMongoService(),
         _receiptEmail = receiptEmailService ?? ReceiptEmailService(),
+        _stripe = stripe ?? StripeService(),
         super(const OrdersState());
 
   final OrderRepository _repo;
   final PayMongoService _paymongo;
   final Ref? _ref;
   final ReceiptEmailService _receiptEmail;
+  final StripeService _stripe;
 
   void selectTrackingOrder(String orderId) {
     state = state.copyWith(trackingOrderId: orderId);
@@ -138,13 +155,45 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       isPlacingOrder: true,
       clearError: true,
       clearPaymongoSession: true,
+      clearStripeIntent: true,
     );
     try {
       PayMongoCheckoutSession? session;
+      StripePaymentIntentResult? stripeIntent;
       OrderDraft effectiveDraft = draft;
       final allocatedOrderId = _repo.allocateOrderId();
 
-      if (draft.payment.isPayMongo) {
+      if (draft.payment.isStripe) {
+        stripeIntent = await _stripe.createPaymentIntent(
+          orderId: allocatedOrderId,
+          draft: draft,
+        );
+        effectiveDraft = OrderDraft(
+          userId: draft.userId,
+          userName: draft.userName,
+          userEmail: draft.userEmail,
+          items: draft.items,
+          type: draft.type,
+          tableNo: draft.tableNo,
+          address: draft.address,
+          payment: draft.payment,
+          paymentStatus: PaymentStatus.pending,
+          stripePaymentIntentId: stripeIntent.id,
+          note: draft.note,
+          subtotal: draft.subtotal,
+          deliveryFee: draft.deliveryFee,
+          discount: draft.discount,
+          rewardCode: draft.rewardCode,
+          branchId: draft.branchId,
+          branchName: draft.branchName,
+          branchLat: draft.branchLat,
+          branchLng: draft.branchLng,
+          deliveryLat: draft.deliveryLat,
+          deliveryLng: draft.deliveryLng,
+          pickupTime: draft.pickupTime,
+          serveware: draft.serveware,
+        );
+      } else if (draft.payment.isPayMongo) {
         session = await _paymongo.createCheckoutSession(
           orderId: allocatedOrderId,
           draft: draft,
@@ -179,7 +228,13 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
       final id = await _repo.placeOrder(effectiveDraft, orderId: allocatedOrderId);
 
-      if (session != null) {
+      if (stripeIntent != null) {
+        await _repo.updatePaymentStatus(
+          id,
+          PaymentStatus.pending,
+          stripePaymentIntentId: stripeIntent.id,
+        );
+      } else if (session != null) {
         await _repo.updatePaymentStatus(
           id,
           PaymentStatus.pending,
@@ -192,8 +247,11 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         isPlacingOrder: false,
         trackingOrderId: id,
         lastPaymongoSession: session,
+        lastStripeIntent: stripeIntent,
       );
-      unawaited(_autoSendReceiptForOrder(id, fallbackDraft: effectiveDraft));
+      if (stripeIntent == null) {
+        unawaited(_autoSendReceiptForOrder(id, fallbackDraft: effectiveDraft));
+      }
       return id;
     } catch (e) {
       state = state.copyWith(isPlacingOrder: false, error: e.toString());
@@ -232,6 +290,11 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         paymongoCheckoutId: fallbackDraft.paymongoCheckoutId,
         paymongoCheckoutUrl: fallbackDraft.paymongoCheckoutUrl,
         paymongoPaymentId: fallbackDraft.paymongoPaymentId,
+        stripePaymentIntentId: fallbackDraft.stripePaymentIntentId,
+        stripePaymentId: fallbackDraft.stripePaymentId,
+        stripePaymentMethodId: fallbackDraft.stripePaymentMethodId,
+        stripePaymentFailureReason: fallbackDraft.stripePaymentFailureReason,
+        paidAt: fallbackDraft.paidAt,
         branchId: fallbackDraft.branchId,
         branchName: fallbackDraft.branchName,
         pickupTime: fallbackDraft.pickupTime,
@@ -243,6 +306,101 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (order != null && (order.userEmail ?? '').trim().contains('@')) {
       await _receiptEmail.sendOrderReceipt(order);
     }
+  }
+
+  Future<void> completeStripePayment(
+    String orderId, {
+    String? paymentIntentId,
+    String? paymentId,
+    String? paymentMethodId,
+  }) async {
+    await _repo.updatePaymentStatus(
+      orderId,
+      PaymentStatus.paid,
+      stripePaymentIntentId: paymentIntentId,
+      stripePaymentId:
+          paymentId ?? 'ch_${DateTime.now().millisecondsSinceEpoch}',
+      stripePaymentMethodId: paymentMethodId,
+      paidAt: DateTime.now(),
+    );
+    unawaited(_autoSendReceiptForOrder(orderId));
+  }
+
+  Future<void> failStripePayment(
+    String orderId, {
+    String? reason,
+  }) async {
+    await _repo.updatePaymentStatus(
+      orderId,
+      PaymentStatus.failed,
+      stripePaymentFailureReason: reason ?? 'Payment declined or failed.',
+    );
+  }
+
+  Future<StripePaymentIntentResult> createOrRefreshStripeIntent(
+    Order order,
+  ) async {
+    final draft = OrderDraft(
+      userId: order.userId,
+      userName: order.userName,
+      userEmail: order.userEmail,
+      items: order.items,
+      type: order.type,
+      tableNo: order.tableNo,
+      address: order.address,
+      payment: order.payment,
+      paymentStatus: order.paymentStatus,
+      note: order.note,
+      subtotal: order.computedSubtotal,
+      deliveryFee: order.deliveryFee,
+      discount: order.discount,
+      rewardCode: order.rewardCode,
+      branchId: order.branchId,
+      branchName: order.branchName,
+      branchLat: order.branchLat,
+      branchLng: order.branchLng,
+      deliveryLat: order.deliveryLat,
+      deliveryLng: order.deliveryLng,
+      pickupTime: order.pickupTime,
+      serveware: order.serveware,
+    );
+
+    final intent = await _stripe.createPaymentIntent(
+      orderId: order.id,
+      draft: draft,
+    );
+    await _repo.updatePaymentStatus(
+      order.id,
+      PaymentStatus.pending,
+      stripePaymentIntentId: intent.id,
+    );
+    state = state.copyWith(lastStripeIntent: intent);
+    return intent;
+  }
+
+  Future<PaymentStatus> verifyStripePayment(
+    String orderId,
+    String paymentIntentId,
+  ) async {
+    final check = await _stripe.retrievePaymentIntentStatus(paymentIntentId);
+    if (check.paymentStatus == PaymentStatus.paid) {
+      await _repo.updatePaymentStatus(
+        orderId,
+        PaymentStatus.paid,
+        stripePaymentIntentId: paymentIntentId,
+        stripePaymentId: check.paymentId ?? 'ch_${paymentIntentId.replaceFirst('pi_', '')}',
+        stripePaymentMethodId: check.paymentMethodId,
+        paidAt: DateTime.now(),
+      );
+      unawaited(_autoSendReceiptForOrder(orderId));
+    } else if (check.paymentStatus == PaymentStatus.failed) {
+      await _repo.updatePaymentStatus(
+        orderId,
+        PaymentStatus.failed,
+        stripePaymentFailureReason: check.failureReason,
+      );
+    }
+    return check.paymentStatus;
   }
 
   Future<void> completePayMongoPayment(
@@ -402,5 +560,6 @@ final ordersProvider =
     ref.watch(paymongoServiceProvider),
     ref,
     ref.watch(receiptEmailServiceProvider),
+    ref.watch(stripeServiceProvider),
   );
 });

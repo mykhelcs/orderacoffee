@@ -300,7 +300,7 @@ void main() {
       expect(find.text('Order Tracking Screen'), findsOneWidget);
     });
 
-    testWidgets('Pickup disables Pay at counter and defaults to GCash', (tester) async {
+    testWidgets('Pickup disables Cash and defaults to Card (Stripe)', (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -310,14 +310,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Pay at counter (Dine-in only)'), findsOneWidget);
-      final chip = tester.widget<ChoiceChip>(
+      expect(find.text('Cash (Online payment required)'), findsOneWidget);
+      final cashChip = tester.widget<ChoiceChip>(
         find.ancestor(
-          of: find.text('Pay at counter (Dine-in only)'),
+          of: find.text('Cash (Online payment required)'),
           matching: find.byType(ChoiceChip),
         ),
       );
-      expect(chip.onSelected, isNull);
+      expect(cashChip.onSelected, isNull);
+
+      expect(find.text('Card (Stripe)'), findsWidgets);
     });
 
     testWidgets('Dine-in renders space-saving table dropdown instead of individual table chips', (tester) async {

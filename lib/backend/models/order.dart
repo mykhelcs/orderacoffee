@@ -42,6 +42,8 @@ enum OrderType {
 
 enum PaymentMethod {
   cash('cash'),
+  stripe('stripe'),
+  // Legacy PayMongo / counter values kept for historical Firestore order deserialization.
   counter('counter'),
   gcash('gcash'),
   maya('maya'),
@@ -50,13 +52,18 @@ enum PaymentMethod {
   const PaymentMethod(this.value);
   final String value;
 
+  bool get isStripe => this == PaymentMethod.stripe;
+
   bool get isPayMongo =>
       this == PaymentMethod.gcash ||
       this == PaymentMethod.maya ||
       this == PaymentMethod.card;
 
+  bool get isOnlinePayment => isStripe || isPayMongo;
+
   String get label => switch (this) {
         PaymentMethod.cash => 'Cash on delivery',
+        PaymentMethod.stripe => 'Card (Stripe)',
         PaymentMethod.counter => 'Pay at counter',
         PaymentMethod.gcash => 'GCash',
         PaymentMethod.maya => 'Maya',
@@ -67,7 +74,7 @@ enum PaymentMethod {
         PaymentMethod.gcash => 'gcash',
         PaymentMethod.maya => 'paymaya',
         PaymentMethod.card => 'card',
-        _ => 'gcash',
+        _ => 'card',
       };
 
   static PaymentMethod fromString(String val) {
@@ -75,7 +82,7 @@ enum PaymentMethod {
     if (lower == 'paymaya') return PaymentMethod.maya;
     return PaymentMethod.values.firstWhere(
       (p) => p.value.toLowerCase() == lower || p.name.toLowerCase() == lower,
-      orElse: () => PaymentMethod.counter,
+      orElse: () => PaymentMethod.stripe,
     );
   }
 }
@@ -201,6 +208,11 @@ class OrderDraft {
     this.paymongoCheckoutId,
     this.paymongoCheckoutUrl,
     this.paymongoPaymentId,
+    this.stripePaymentIntentId,
+    this.stripePaymentId,
+    this.stripePaymentMethodId,
+    this.stripePaymentFailureReason,
+    this.paidAt,
     this.branchId,
     this.branchName,
     this.branchLat,
@@ -236,6 +248,11 @@ class OrderDraft {
   final String? paymongoCheckoutId;
   final String? paymongoCheckoutUrl;
   final String? paymongoPaymentId;
+  final String? stripePaymentIntentId;
+  final String? stripePaymentId;
+  final String? stripePaymentMethodId;
+  final String? stripePaymentFailureReason;
+  final DateTime? paidAt;
   final String? branchId;
   final String? branchName;
   final double? branchLat;
@@ -314,6 +331,14 @@ class OrderDraft {
       if (paymongoCheckoutUrl != null)
         'paymongoCheckoutUrl': paymongoCheckoutUrl,
       if (paymongoPaymentId != null) 'paymongoPaymentId': paymongoPaymentId,
+      if (stripePaymentIntentId != null)
+        'stripePaymentIntentId': stripePaymentIntentId,
+      if (stripePaymentId != null) 'stripePaymentId': stripePaymentId,
+      if (stripePaymentMethodId != null)
+        'stripePaymentMethodId': stripePaymentMethodId,
+      if (stripePaymentFailureReason != null)
+        'stripePaymentFailureReason': stripePaymentFailureReason,
+      if (paidAt != null) 'paidAt': Timestamp.fromDate(paidAt!),
       if (branchId != null) 'branchId': branchId,
       if (branchName != null) 'branchName': branchName,
       if (branchLat != null) 'branchLat': branchLat,
@@ -356,6 +381,11 @@ class Order {
     this.paymongoCheckoutId,
     this.paymongoCheckoutUrl,
     this.paymongoPaymentId,
+    this.stripePaymentIntentId,
+    this.stripePaymentId,
+    this.stripePaymentMethodId,
+    this.stripePaymentFailureReason,
+    this.paidAt,
     this.branchId,
     this.branchName,
     this.branchLat,
@@ -396,6 +426,11 @@ class Order {
   final String? paymongoCheckoutId;
   final String? paymongoCheckoutUrl;
   final String? paymongoPaymentId;
+  final String? stripePaymentIntentId;
+  final String? stripePaymentId;
+  final String? stripePaymentMethodId;
+  final String? stripePaymentFailureReason;
+  final DateTime? paidAt;
   final String? branchId;
   final String? branchName;
   final double? branchLat;
@@ -495,6 +530,12 @@ class Order {
       paymongoCheckoutId: map['paymongoCheckoutId'] as String?,
       paymongoCheckoutUrl: map['paymongoCheckoutUrl'] as String?,
       paymongoPaymentId: map['paymongoPaymentId'] as String?,
+      stripePaymentIntentId: map['stripePaymentIntentId'] as String?,
+      stripePaymentId: map['stripePaymentId'] as String?,
+      stripePaymentMethodId: map['stripePaymentMethodId'] as String?,
+      stripePaymentFailureReason:
+          map['stripePaymentFailureReason'] as String?,
+      paidAt: parseDate(map['paidAt']),
       branchId: map['branchId'] as String?,
       branchName: map['branchName'] as String?,
       branchLat: (map['branchLat'] as num?)?.toDouble(),
@@ -540,6 +581,14 @@ class Order {
       if (paymongoCheckoutUrl != null)
         'paymongoCheckoutUrl': paymongoCheckoutUrl,
       if (paymongoPaymentId != null) 'paymongoPaymentId': paymongoPaymentId,
+      if (stripePaymentIntentId != null)
+        'stripePaymentIntentId': stripePaymentIntentId,
+      if (stripePaymentId != null) 'stripePaymentId': stripePaymentId,
+      if (stripePaymentMethodId != null)
+        'stripePaymentMethodId': stripePaymentMethodId,
+      if (stripePaymentFailureReason != null)
+        'stripePaymentFailureReason': stripePaymentFailureReason,
+      if (paidAt != null) 'paidAt': Timestamp.fromDate(paidAt!),
       if (branchId != null) 'branchId': branchId,
       if (branchName != null) 'branchName': branchName,
       if (branchLat != null) 'branchLat': branchLat,
@@ -582,6 +631,11 @@ class Order {
     String? paymongoCheckoutId,
     String? paymongoCheckoutUrl,
     String? paymongoPaymentId,
+    String? stripePaymentIntentId,
+    String? stripePaymentId,
+    String? stripePaymentMethodId,
+    String? stripePaymentFailureReason,
+    DateTime? paidAt,
     String? branchId,
     String? branchName,
     double? branchLat,
@@ -622,6 +676,14 @@ class Order {
       paymongoCheckoutId: paymongoCheckoutId ?? this.paymongoCheckoutId,
       paymongoCheckoutUrl: paymongoCheckoutUrl ?? this.paymongoCheckoutUrl,
       paymongoPaymentId: paymongoPaymentId ?? this.paymongoPaymentId,
+      stripePaymentIntentId:
+          stripePaymentIntentId ?? this.stripePaymentIntentId,
+      stripePaymentId: stripePaymentId ?? this.stripePaymentId,
+      stripePaymentMethodId:
+          stripePaymentMethodId ?? this.stripePaymentMethodId,
+      stripePaymentFailureReason:
+          stripePaymentFailureReason ?? this.stripePaymentFailureReason,
+      paidAt: paidAt ?? this.paidAt,
       branchId: branchId ?? this.branchId,
       branchName: branchName ?? this.branchName,
       branchLat: branchLat ?? this.branchLat,

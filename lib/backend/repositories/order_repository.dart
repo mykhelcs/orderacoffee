@@ -402,6 +402,11 @@ class OrderRepository {
       paymongoCheckoutId: draft.paymongoCheckoutId,
       paymongoCheckoutUrl: draft.paymongoCheckoutUrl,
       paymongoPaymentId: draft.paymongoPaymentId,
+      stripePaymentIntentId: draft.stripePaymentIntentId,
+      stripePaymentId: draft.stripePaymentId,
+      stripePaymentMethodId: draft.stripePaymentMethodId,
+      stripePaymentFailureReason: draft.stripePaymentFailureReason,
+      paidAt: draft.paidAt,
       branchId: draft.branchId ?? selectedBranch.id,
       branchName: draft.branchName ?? selectedBranch.name,
       branchLat: bLat,
@@ -427,18 +432,25 @@ class OrderRepository {
     return fallbackId;
   }
 
-  /// Updates the PayMongo payment status & reference IDs (called by checkout or PayMongo webhook).
+  /// Updates the Stripe / PayMongo payment status & reference IDs.
   Future<void> updatePaymentStatus(
     String id,
     PaymentStatus paymentStatus, {
     String? paymongoCheckoutId,
     String? paymongoCheckoutUrl,
     String? paymongoPaymentId,
+    String? stripePaymentIntentId,
+    String? stripePaymentId,
+    String? stripePaymentMethodId,
+    String? stripePaymentFailureReason,
+    DateTime? paidAt,
     String? userEmail,
   }) async {
     await _ensureFallbackLoaded();
     final cleanEmail = userEmail?.trim();
     final hasCleanEmail = cleanEmail != null && cleanEmail.isNotEmpty;
+    final resolvedPaidAt = paidAt ??
+        (paymentStatus == PaymentStatus.paid ? DateTime.now() : null);
     final local = _fallbackOrders[id];
     if (local != null) {
       _fallbackOrders[id] = local.copyWith(
@@ -446,6 +458,14 @@ class OrderRepository {
         paymongoCheckoutId: paymongoCheckoutId ?? local.paymongoCheckoutId,
         paymongoCheckoutUrl: paymongoCheckoutUrl ?? local.paymongoCheckoutUrl,
         paymongoPaymentId: paymongoPaymentId ?? local.paymongoPaymentId,
+        stripePaymentIntentId:
+            stripePaymentIntentId ?? local.stripePaymentIntentId,
+        stripePaymentId: stripePaymentId ?? local.stripePaymentId,
+        stripePaymentMethodId:
+            stripePaymentMethodId ?? local.stripePaymentMethodId,
+        stripePaymentFailureReason:
+            stripePaymentFailureReason ?? local.stripePaymentFailureReason,
+        paidAt: resolvedPaidAt ?? local.paidAt,
         userEmail: hasCleanEmail ? cleanEmail : local.userEmail,
         updatedAt: DateTime.now(),
       );
@@ -466,6 +486,17 @@ class OrderRepository {
         if (paymongoCheckoutUrl != null)
           'paymongoCheckoutUrl': paymongoCheckoutUrl,
         if (paymongoPaymentId != null) 'paymongoPaymentId': paymongoPaymentId,
+        if (stripePaymentIntentId != null)
+          'stripePaymentIntentId': stripePaymentIntentId,
+        if (stripePaymentId != null) 'stripePaymentId': stripePaymentId,
+        if (stripePaymentMethodId != null)
+          'stripePaymentMethodId': stripePaymentMethodId,
+        if (stripePaymentFailureReason != null)
+          'stripePaymentFailureReason': stripePaymentFailureReason,
+        if (paymentStatus == PaymentStatus.paid)
+          'paidAt': paidAt != null
+              ? Timestamp.fromDate(paidAt)
+              : FieldValue.serverTimestamp(),
         if (hasCleanEmail) 'userEmail': cleanEmail,
         'updatedAt': FieldValue.serverTimestamp(),
       });

@@ -900,7 +900,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                                   ..showSnackBar(
                                                     SnackBar(
                                                       content: Text(
-                                                        order.payment.isPayMongo
+                                                        order.payment.isOnlinePayment
                                                             ? 'Cannot prepare unpaid order. Awaiting ${order.payment.label} payment or collect cash.'
                                                             : 'Cannot prepare unpaid order. Confirm payment via Receive Cash first.',
                                                       ),

@@ -588,7 +588,7 @@ class ProfileScreen extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: Text('What payment methods are supported?'),
                 subtitle: Text(
-                  'We support GCash, Maya, and Credit/Debit Cards via PayMongo, plus Cash on Delivery and Pay at Counter.',
+                  'We support Credit/Debit Cards, Apple Pay, and Google Pay via Stripe, plus Cash on Delivery.',
                 ),
               ),
               const ListTile(
