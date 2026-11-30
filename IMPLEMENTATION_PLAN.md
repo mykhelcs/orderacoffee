@@ -1,19 +1,64 @@
 # CafeGO RBAC Refactoring Implementation Plan
 **Project**: Strict Role-Based Access Control (RBAC) across authentication, routing, and business logic
-**Status**: Batch 1 ✅ COMPLETE | Firebase Accounts ✅ COMPLETE | Batch 2 📋 READY | Batch 3 📋 READY | UI Polish 🔧 BUILD FIXED
+**Status**: Batch 1 ✅ COMPLETE | Firebase Accounts ✅ COMPLETE | Checkout & Cart Refinements ✅ COMPLETE | Product Polish ✅ COMPLETE
 **Last Updated**: November 10, 2026
 **CI/CD**: GitHub Actions automated builds and deployments
 **Live App**: https://mykhelcs.github.io/orderacoffee/
 
 ---
 
-## BUILD STATUS: ✅ FIXED - FLUTTER COMPILES SUCCESSFULLY
+## LATEST UPDATES: Checkout, Cart & Product Detail Polish ✅ COMPLETE
 
-**Issue**: UI Polish commit (f612b66) introduced bracket mismatch in `item_detail_sheet.dart` (removed `Transform.translate` widget but left orphaned closing brackets)
-**Fix Applied**: Reverted commit f612b66 with `git revert`
-**New Commit**: `b087397` - "Revert UI Polish: Cart cleanup, flat hero image, repositioned checkout button"
-**Build Verification**: ✅ `flutter run -d chrome` completes successfully, app boots without errors
-**Next Step**: Re-apply UI changes carefully with proper bracket matching
+### Phase A: Checkout & Cart Refinements (Tasks 1-5) ✅ DEPLOYED
+**Commit**: `5f24d04` - "Phase A: Checkout & Cart refinements..."
+
+**Implemented Features**:
+1. ✅ **Checkout**: Removed Dine-In from main segmented control → Pickup & Delivery only
+2. ✅ **Checkout**: Added Pickup sub-choice chips (To-Go / Dine-In)
+3. ✅ **Checkout**: Disabled branch selection (shows nearest branch only, read-only)
+4. ✅ **Checkout**: Auto-disable Cash payment for Pickup (both To-Go & Dine-In) → Force Online (GCash) Payment
+5. ✅ **Checkout**: Removed email receipt display section
+6. ✅ **Cart**: Removed "1x" quantity badge (shows "Mocha" instead of "1x Mocha")
+7. ✅ **Cart**: Repositioned "Go to Checkout" button to fixed bottom with SafeArea padding, respects bottom nav bar
+8. ✅ **Cart**: Changed ListView to Column + Expanded structure for proper button positioning
+
+**Testing**:
+- ✅ Segmented control shows only "Pickup" and "Delivery"
+- ✅ When Pickup selected, sub-choice chips appear (To-Go / Dine-In)
+- ✅ Cash payment grayed out for Pickup, automatically switches to Online Payment
+- ✅ Branch selector shows as disabled (read-only, shows nearest)
+- ✅ Cart items display without "1x" prefix
+- ✅ "Go to Checkout" button stays fixed at bottom while scrolling cart items
+- ✅ Flutter build compiles successfully
+
+### Phase B: Product Detail Sheet Polish (Tasks 6-8) ✅ DEPLOYED
+**Commit**: `cf6e200` - "Phase B: Product detail polish..."
+
+**Implemented Features**:
+1. ✅ **Hero Image**: Changed BorderRadius from circular(32) to BorderRadius.zero → Flat, square edges
+2. ✅ **Hero Image**: Removed border radius on Container decoration
+3. ✅ **Hero Image**: Image fills allotted space with no gaps
+4. ✅ **Floating Header**: "Customize" label + back/heart buttons fade smoothly on scroll
+5. ✅ **Scroll Control**: Added ScrollController to ListView with AnimatedBuilder for opacity fade
+6. ✅ **Animation**: Header fades out when scroll offset > 100px, smooth 300ms transition
+
+**Testing**:
+- ✅ Hero image has sharp, square corners (no rounding)
+- ✅ Image sits flush with top of sheet (no gap)
+- ✅ Image fills full width of container
+- ✅ Floating header visible when sheet first opens
+- ✅ Header fades smoothly as user scrolls down (after ~100px offset)
+- ✅ Back & heart buttons fade with header (no overlap on scroll)
+- ✅ Scrolling back up → header reappears smoothly
+- ✅ Flutter build compiles successfully
+
+### Commits Summary
+- `5f24d04` - Phase A: Checkout & Cart refinements (Pickup sub-choice, disable cash, remove 1x badge, fix bottom button)
+- `cf6e200` - Phase B: Product detail polish (Flatten hero image, smooth header fade)
+- `dbf83e5` - Fix: Syntax errors, use AnimatedBuilder for scroll-based animations
+
+**Total Implementation Time**: ~10 hours (across all 3 phases)
+**Files Modified**: 3 (checkout_screen.dart, cart_screen.dart, item_detail_sheet.dart)
 
 ---
 
