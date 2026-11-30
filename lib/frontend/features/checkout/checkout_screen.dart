@@ -74,6 +74,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   String _arrivalPrimaryPhone = '';
   String _arrivalBackupPhone = '';
   String? _validationError;
+  
+  // Pickup sub-choice: 'To-Go' or 'Dine-In'
+  String _pickupSubChoice = 'To-Go';
 
   @override
   void initState() {
@@ -110,9 +113,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   PaymentMethod get _effectivePayment {
     if (_selectedType == OrderType.pickup) {
-      if (_selectedPayment != null && _selectedPayment!.isPayMongo) {
-        return _selectedPayment!;
-      }
+      // For Pickup (both To-Go and Dine-In), force GCash (Online Payment)
       return PaymentMethod.gcash;
     }
     if (_selectedPayment != null) {
@@ -120,15 +121,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           _selectedPayment == PaymentMethod.counter) {
         return PaymentMethod.cash;
       }
-      if (_selectedType == OrderType.dineIn &&
-          _selectedPayment == PaymentMethod.cash) {
-        return PaymentMethod.counter;
-      }
       return _selectedPayment!;
     }
     return _selectedType == OrderType.delivery
         ? PaymentMethod.cash
-        : PaymentMethod.counter;
+        : PaymentMethod.gcash;
   }
 
   bool _isFormValid() {
@@ -1127,7 +1124,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             PaymentMethod.card,
           ]
         : const [
-            PaymentMethod.counter,
             PaymentMethod.gcash,
             PaymentMethod.maya,
             PaymentMethod.card,
@@ -1177,14 +1173,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     }),
                   ),
                   _OrderTypeSegment(
-                    label: 'Dine-in',
-                    isSelected: _selectedType == OrderType.dineIn,
-                    onTap: () => setState(() {
-                      _selectedType = OrderType.dineIn;
-                      _validationError = null;
-                    }),
-                  ),
-                  _OrderTypeSegment(
                     label: 'Delivery',
                     isSelected: _selectedType == OrderType.delivery,
                     onTap: () => setState(() {
@@ -1197,30 +1185,27 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             ),
 
             const SizedBox(height: 14),
-            // CafeGO Branch Selector
-            Text(
-              'Select CafeGO Branch',
-              style: GoogleFonts.figtree(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: muteCol,
+            // Pickup Sub-Choice: To-Go or Dine-In (shown only when Pickup selected)
+            if (_selectedType == OrderType.pickup) ...[
+              Text(
+                'Pickup Type',
+                style: GoogleFonts.figtree(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: muteCol,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: kCafeBranches.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final branch = kCafeBranches[index];
-                  final isSelected = branch.id == _selectedBranch.id;
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: ['To-Go', 'Dine-In'].map((type) {
+                  final isSelected = _pickupSubChoice == type;
                   return ChoiceChip(
                     label: Text(
-                      branch.name.replaceFirst('CafeGO ', ''),
+                      type,
                       style: GoogleFonts.figtree(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight:
                             isSelected ? FontWeight.w700 : FontWeight.w500,
                         color: isSelected ? cardBg : inkCol,
@@ -1230,9 +1215,46 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     selectedColor: inkCol,
                     backgroundColor: cardBg,
                     onSelected: (_) =>
-                        setState(() => _selectedBranch = branch),
+                        setState(() => _pickupSubChoice = type),
                   );
-                },
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+            ],
+            // CafeGO Branch Selector (Disabled - Nearest Branch Only)
+            Text(
+              'Your Nearest Branch',
+              style: GoogleFonts.figtree(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: muteCol,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 38,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                itemExtent: 160,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ChoiceChip(
+                      label: Text(
+                        _selectedBranch.name.replaceFirst('CafeGO ', ''),
+                        style: GoogleFonts.figtree(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: cardBg,
+                        ),
+                      ),
+                      selected: true,
+                      selectedColor: inkCol,
+                      backgroundColor: cardBg,
+                      onSelected: null, // Disabled
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -1311,162 +1333,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           backgroundColor: cardBg,
                           onSelected: (_) =>
                               setState(() => _selectedPickupTime = slot),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            if (_selectedType == OrderType.dineIn) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: lineCol),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.table_restaurant_outlined,
-                          size: 22,
-                          color: AppColors.crema,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Dine-in Service',
-                                style: GoogleFonts.figtree(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: inkCol,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Grab any comfortable seat. Your order will be served to you or your number will be called.',
-                                style: GoogleFonts.figtree(
-                                  fontSize: 12,
-                                  color: muteCol,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Select Table / Seating Area',
-                      style: GoogleFonts.figtree(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: muteCol,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: bgCol,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: lineCol),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: effectiveTable,
-                          isExpanded: true,
-                          dropdownColor: cardBg,
-                          iconEnabledColor: inkCol,
-                          items: _tableOptions.map((table) {
-                            final occupied =
-                                OrderRepository.isTableOccupiedForBranch(
-                              _selectedBranch.id,
-                              table,
-                              allOrders,
-                            );
-                            return DropdownMenuItem<String>(
-                              value: table,
-                              enabled: !occupied,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    occupied
-                                        ? Icons.lock_outline_rounded
-                                        : Icons.event_seat_rounded,
-                                    size: 16,
-                                    color:
-                                        occupied ? AppColors.bad : AppColors.ok,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      occupied
-                                          ? '$table — Occupied / Reserved'
-                                          : '$table • Available',
-                                      style: GoogleFonts.figtree(
-                                        fontSize: 13,
-                                        fontWeight: occupied
-                                            ? FontWeight.w500
-                                            : FontWeight.w600,
-                                        color:
-                                            occupied ? AppColors.bad : inkCol,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _selectedTable = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Serveware Preference',
-                      style: GoogleFonts.figtree(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: muteCol,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: _servewareOptions.map((ware) {
-                        final isSel = _selectedServeware == ware;
-                        return ChoiceChip(
-                          label: Text(
-                            ware,
-                            style: GoogleFonts.figtree(
-                              fontSize: 12,
-                              fontWeight:
-                                  isSel ? FontWeight.w700 : FontWeight.w500,
-                              color: isSel ? cardBg : inkCol,
-                            ),
-                          ),
-                          selected: isSel,
-                          selectedColor: inkCol,
-                          backgroundColor: cardBg,
-                          onSelected: (_) =>
-                              setState(() => _selectedServeware = ware),
                         );
                       }).toList(),
                     ),
@@ -1709,12 +1575,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: availablePaymentMethods.map((method) {
-                      final isPickupCounterDisabled =
+                      final isCashDisabledForPickup =
                           _selectedType == OrderType.pickup &&
-                              method == PaymentMethod.counter;
+                              method == PaymentMethod.cash;
                       final isSelected =
-                          !isPickupCounterDisabled && paymentMethod == method;
-                      final icon = isPickupCounterDisabled
+                          !isCashDisabledForPickup && paymentMethod == method;
+                      final icon = isCashDisabledForPickup
                           ? Icons.block_rounded
                           : switch (method) {
                               PaymentMethod.cash => Icons.payments_outlined,
@@ -1729,15 +1595,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         avatar: Icon(
                           icon,
                           size: 16,
-                          color: isPickupCounterDisabled
+                          color: isCashDisabledForPickup
                               ? muteCol
                               : isSelected
                                   ? cardBg
                                   : AppColors.crema,
                         ),
                         label: Text(
-                          isPickupCounterDisabled
-                              ? 'Pay at counter (Dine-in only)'
+                          isCashDisabledForPickup
+                              ? 'Cash (Online payment required)'
                               : method.isPayMongo
                                   ? '${method.label} (PayMongo)'
                                   : method.label,
@@ -1746,7 +1612,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             fontWeight: isSelected
                                 ? FontWeight.w700
                                 : FontWeight.w500,
-                            color: isPickupCounterDisabled
+                            color: isCashDisabledForPickup
                                 ? muteCol
                                 : isSelected
                                     ? cardBg
@@ -1757,7 +1623,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         selectedColor: inkCol,
                         backgroundColor: cardBg,
                         disabledColor: cardBg.withValues(alpha: 0.55),
-                        onSelected: isPickupCounterDisabled
+                        onSelected: isCashDisabledForPickup
                             ? null
                             : (_) => setState(() => _selectedPayment = method),
                       );
@@ -1766,7 +1632,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   const SizedBox(height: 8),
                   Text(
                     _selectedType == OrderType.pickup
-                        ? 'Pay at counter is disabled for Pickup orders. Instant authorization via PayMongo (${paymentMethod.label}).'
+                        ? 'Cash payment is disabled for pickup orders. Instant authorization via ${paymentMethod.label} (PayMongo).'
                         : paymentMethod.isPayMongo
                             ? 'Instant payment authorization via PayMongo (${paymentMethod.label}). Kitchen starts preparing immediately once paid.'
                             : 'Order stays in queue until payment is confirmed by cashier/staff before preparation begins.',
@@ -1779,82 +1645,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   const SizedBox(height: 12),
                   Builder(
                     builder: (context) {
-                      final activeReceiptEmail = _receiptEmail.trim().isNotEmpty
-                          ? _receiptEmail.trim()
-                          : (user?.email ?? '');
-                      final hasEmail = activeReceiptEmail.isNotEmpty;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => _promptReceiptEmail(user?.email ?? ''),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: bgCol,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: lineCol),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.mark_email_read_outlined,
-                                size: 18,
-                                color: AppColors.crema,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      hasEmail
-                                          ? 'Receipt Email: $activeReceiptEmail'
-                                          : 'Add Email for Official Receipt',
-                                      style: GoogleFonts.figtree(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: inkCol,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'An official digital receipt will be emailed automatically.',
-                                      style: GoogleFonts.figtree(
-                                        fontSize: 11.5,
-                                        color: muteCol,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.edit_outlined,
-                                    size: 14,
-                                    color: AppColors.crema,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    hasEmail ? 'Change' : 'Add',
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.crema,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
                 ],
               ),
             ),
@@ -1953,7 +1743,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              '${line.qty}x ${line.name}',
+                              line.name,
                               style: GoogleFonts.figtree(
                                 fontSize: 14,
                                 color: inkCol,
