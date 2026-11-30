@@ -39,7 +39,10 @@ jobs:
             --dart-define=STRIPE_PUBLIC_KEY="${{ secrets.STRIPE_PUBLIC_KEY }}" \
             --dart-define=STRIPE_SECRET_KEY="${{ secrets.STRIPE_SECRET_KEY }}" \
             --dart-define=PAYMONGO_PUBLIC_KEY="${{ secrets.PAYMONGO_PUBLIC_KEY }}" \
-            --dart-define=PAYMONGO_SECRET_KEY="${{ secrets.PAYMONGO_SECRET_KEY }}"
+            --dart-define=PAYMONGO_SECRET_KEY="${{ secrets.PAYMONGO_SECRET_KEY }}" \
+            --dart-define=CLOUDINARY_CLOUD_NAME="${{ secrets.CLOUDINARY_CLOUD_NAME }}" \
+            --dart-define=CLOUDINARY_UPLOAD_PRESET="${{ secrets.CLOUDINARY_UPLOAD_PRESET }}" \
+            --dart-define=CLOUDINARY_FOLDER="cafego"
           cp build/web/index.html build/web/404.html
           touch build/web/.nojekyll
           rm -rf /tmp/flutter-web-build

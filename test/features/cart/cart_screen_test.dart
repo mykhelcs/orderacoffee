@@ -40,8 +40,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Verify readable item title
-      expect(find.text('1x Spanish Latte'), findsOneWidget);
+      // Verify readable item title & stepper quantity
+      expect(find.text('Spanish Latte'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
       // Verify bullet separator
       expect(find.text('Medium • Whole • 50% sugar • Regular'), findsOneWidget);
 
