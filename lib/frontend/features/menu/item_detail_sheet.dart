@@ -58,9 +58,6 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
   void initState() {
     super.initState();
     _scrollController = ScrollController();
-    _scrollController.addListener(() {
-      setState(() {}); // Rebuild on scroll to trigger opacity animation
-    });
     final edit = widget.editLine;
 
     // Initialize Size
@@ -863,9 +860,16 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                     top: 12,
                     left: 14,
                     right: 14,
-                    child: AnimatedOpacity(
-                      opacity: _scrollController.offset < 100 ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 300),
+                    child: AnimatedBuilder(
+                      animation: _scrollController,
+                      builder: (context, child) {
+                        final opacity = _scrollController.hasClients && _scrollController.offset > 100 ? 0.0 : 1.0;
+                        return AnimatedOpacity(
+                          opacity: opacity,
+                          duration: const Duration(milliseconds: 300),
+                          child: child,
+                        );
+                      },
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [

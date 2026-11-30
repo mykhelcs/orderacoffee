@@ -303,5 +303,3 @@ class CartScreen extends ConsumerWidget {
     );
   }
 }
-  }
-}

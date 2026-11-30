@@ -1643,8 +1643,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Builder(
-                    builder: (context) {
                 ],
               ),
             ),
