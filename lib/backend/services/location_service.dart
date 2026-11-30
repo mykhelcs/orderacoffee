@@ -1,6 +1,34 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
+/// Outcome status when detecting device GPS location.
+enum GpsLocationStatus {
+  success,
+  serviceDisabled,
+  permissionDenied,
+  permissionDeniedForever,
+  error,
+}
+
+/// Structured result of attempting to acquire the customer's GPS coordinates.
+class GpsLocationOutcome {
+  const GpsLocationOutcome({
+    required this.status,
+    this.coordinates,
+    this.errorMessage,
+  });
+
+  final GpsLocationStatus status;
+  final LatLng? coordinates;
+  final String? errorMessage;
+
+  bool get isSuccess =>
+      status == GpsLocationStatus.success && coordinates != null;
+}
 
 /// Represents a physical CafeGO coffee shop branch with GPS coordinates.
 class CafeBranch {
@@ -69,7 +97,23 @@ const List<CafeBranch> kCafeBranches = [
 
 /// Geolocation, distance, ETA, and route interpolation service for CafeGO.
 class LocationService {
-  const LocationService();
+  const LocationService({
+    http.Client? httpClient,
+    Future<bool> Function()? isLocationServiceEnabledFn,
+    Future<LocationPermission> Function()? checkPermissionFn,
+    Future<LocationPermission> Function()? requestPermissionFn,
+    Future<LatLng> Function()? getCurrentPositionFn,
+  })  : _httpClient = httpClient,
+        _isLocationServiceEnabledFn = isLocationServiceEnabledFn,
+        _checkPermissionFn = checkPermissionFn,
+        _requestPermissionFn = requestPermissionFn,
+        _getCurrentPositionFn = getCurrentPositionFn;
+
+  final http.Client? _httpClient;
+  final Future<bool> Function()? _isLocationServiceEnabledFn;
+  final Future<LocationPermission> Function()? _checkPermissionFn;
+  final Future<LocationPermission> Function()? _requestPermissionFn;
+  final Future<LatLng> Function()? _getCurrentPositionFn;
 
   static const Distance _distance = Distance();
 
@@ -173,36 +217,122 @@ class LocationService {
     );
   }
 
-  /// Attempts to acquire the user's current GPS coordinates via [Geolocator].
-  /// Falls back gracefully to [defaultCustomerCoordinates] if permissions or services are unavailable.
-  Future<LatLng> getCurrentLocation() async {
+  static bool get _isTestBinding {
     try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      final name = WidgetsBinding.instance.runtimeType.toString();
+      return name.contains('TestWidgetsFlutterBinding') ||
+          name.contains('AutomatedTestWidgetsFlutterBinding');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Attempts to acquire the user's current GPS coordinates via [Geolocator],
+  /// returning explicit service/permission failure statuses for UI prompting.
+  Future<GpsLocationOutcome> detectCurrentLocation() async {
+    if (_isTestBinding &&
+        _isLocationServiceEnabledFn == null &&
+        _checkPermissionFn == null &&
+        _requestPermissionFn == null &&
+        _getCurrentPositionFn == null) {
+      return const GpsLocationOutcome(
+        status: GpsLocationStatus.error,
+        errorMessage: 'Geolocator bypassed in test binding',
+      );
+    }
+    try {
+      final serviceEnabled = await (_isLocationServiceEnabledFn?.call() ??
+          Geolocator.isLocationServiceEnabled());
       if (!serviceEnabled) {
-        return defaultCustomerCoordinates;
+        return const GpsLocationOutcome(
+          status: GpsLocationStatus.serviceDisabled,
+        );
       }
 
-      LocationPermission permission = await Geolocator.checkPermission();
+      LocationPermission permission = await (_checkPermissionFn?.call() ??
+          Geolocator.checkPermission());
       if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+        permission = await (_requestPermissionFn?.call() ??
+            Geolocator.requestPermission());
         if (permission == LocationPermission.denied) {
-          return defaultCustomerCoordinates;
+          return const GpsLocationOutcome(
+            status: GpsLocationStatus.permissionDenied,
+          );
         }
       }
 
       if (permission == LocationPermission.deniedForever) {
-        return defaultCustomerCoordinates;
+        return const GpsLocationOutcome(
+          status: GpsLocationStatus.permissionDeniedForever,
+        );
+      }
+
+      if (_getCurrentPositionFn != null) {
+        final coords = await _getCurrentPositionFn();
+        return GpsLocationOutcome(
+          status: GpsLocationStatus.success,
+          coordinates: coords,
+        );
       }
 
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 5),
+          timeLimit: Duration(seconds: 6),
         ),
       );
-      return LatLng(pos.latitude, pos.longitude);
-    } catch (_) {
-      return defaultCustomerCoordinates;
+      return GpsLocationOutcome(
+        status: GpsLocationStatus.success,
+        coordinates: LatLng(pos.latitude, pos.longitude),
+      );
+    } catch (e) {
+      return GpsLocationOutcome(
+        status: GpsLocationStatus.error,
+        errorMessage: e.toString(),
+      );
     }
+  }
+
+  /// Opens the device location settings screen.
+  Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
+
+  /// Opens the application settings screen so the user can grant permissions.
+  Future<bool> openAppSettings() => Geolocator.openAppSettings();
+
+  /// Free reverse-geocoding via OpenStreetMap Nominatim (returns null on failure).
+  Future<String?> reverseGeocode(LatLng coords) async {
+    final client = _httpClient ?? http.Client();
+    final ownsClient = _httpClient == null;
+    try {
+      final uri = Uri.https(
+        'nominatim.openstreetmap.org',
+        '/reverse',
+        {
+          'format': 'jsonv2',
+          'lat': coords.latitude.toStringAsFixed(6),
+          'lon': coords.longitude.toStringAsFixed(6),
+        },
+      );
+      final resp = await client.get(
+        uri,
+        headers: const {'User-Agent': 'CafeGO-OrderApp/1.0'},
+      ).timeout(const Duration(seconds: 5));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+        final display = (decoded['display_name'] as String? ?? '').trim();
+        if (display.isNotEmpty) return display;
+      }
+    } catch (_) {
+    } finally {
+      if (ownsClient) client.close();
+    }
+    return null;
+  }
+
+  /// Attempts to acquire the user's current GPS coordinates via [Geolocator].
+  /// Falls back gracefully to [defaultCustomerCoordinates] if permissions or services are unavailable.
+  Future<LatLng> getCurrentLocation() async {
+    final outcome = await detectCurrentLocation();
+    return outcome.coordinates ?? defaultCustomerCoordinates;
   }
 }

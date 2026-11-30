@@ -19,8 +19,11 @@ class OrderReceiptScreen extends ConsumerWidget {
     WidgetRef ref,
     Order order,
   ) async {
-    final initial = ReceiptEmailService.sentRecipientFor(order.id) ??
-        (order.userEmail ?? '').trim();
+    final sentTo = order.isReceiptEmailed
+        ? order.receiptSentTo!.trim()
+        : (ReceiptEmailService.sentRecipientFor(order.id) ?? '').trim();
+    final initial =
+        sentTo.isNotEmpty ? sentTo : (order.userEmail ?? '').trim();
     final ctrl = TextEditingController(text: initial);
     String? errorText;
 
@@ -111,7 +114,8 @@ class OrderReceiptScreen extends ConsumerWidget {
         content: Text(
           result.sent
               ? 'Receipt sent to ${result.recipientEmail}!'
-              : 'Could not send receipt email. Check address and try again.',
+              : (result.errorMessage ??
+                  'Could not send receipt email. Check address and try again.'),
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -324,56 +328,146 @@ class OrderReceiptScreen extends ConsumerWidget {
                     ],
                   ),
 
-                // Email Receipt Status Banner
-                if ((ReceiptEmailService.sentRecipientFor(order.id) ??
-                        order.userEmail ??
-                        '')
-                    .isNotEmpty) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.green.shade50,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.green.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.mark_email_read_outlined,
-                          size: 18,
-                          color: Colors.green.shade800,
+                // Email Receipt Status Banner (never claims sent before actual delivery)
+                Builder(
+                  builder: (context) {
+                    final emailedTo = order.isReceiptEmailed
+                        ? order.receiptSentTo!.trim()
+                        : (ReceiptEmailService.sentRecipientFor(order.id) ?? '')
+                            .trim();
+                    final isPaid = order.paymentStatus == PaymentStatus.paid;
+
+                    if (emailedTo.isNotEmpty) {
+                      final sentAtStr = order.receiptSentAt != null
+                          ? ' • ${DateFormat('hh:mm a').format(order.receiptSentAt!)}'
+                          : '';
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Receipt emailed to ${ReceiptEmailService.sentRecipientFor(order.id) ?? order.userEmail}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.green.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.mark_email_read_outlined,
+                              size: 18,
                               color: Colors.green.shade800,
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Receipt emailed to $emailedTo$sentAtStr',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.green.shade800,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
+                      );
+                    }
+
+                    if (!isPaid) {
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.orange.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.schedule_outlined,
+                              size: 18,
+                              color: Colors.orange.shade800,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Payment pending — email receipt will be available once payment is confirmed.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.orange.shade900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.brown.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.brown.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.mail_outline_rounded,
+                            size: 18,
+                            color: Colors.brown.shade700,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Receipt not emailed yet. Tap below to send a copy.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.brown.shade800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
 
                 // Action Buttons
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: () => _promptEmailReceipt(context, ref, order),
+                    onPressed: order.paymentStatus == PaymentStatus.paid
+                        ? () => _promptEmailReceipt(context, ref, order)
+                        : null,
                     icon: const Icon(Icons.email_outlined),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    label: const Text('Email Receipt'),
+                    label: Text(
+                      order.paymentStatus == PaymentStatus.paid
+                          ? ((order.isReceiptEmailed ||
+                                  (ReceiptEmailService.sentRecipientFor(
+                                              order.id) ??
+                                          '')
+                                      .isNotEmpty)
+                              ? 'Resend Email Receipt'
+                              : 'Email Receipt')
+                          : 'Complete Payment to Email Receipt',
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),

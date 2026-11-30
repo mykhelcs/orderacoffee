@@ -62,6 +62,44 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     return '$mins:$secs';
   }
 
+  Future<void> _cancelOrderFromKds(BuildContext context, Order order) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Order?'),
+        content: Text(
+          'Cancel ${order.userName.isNotEmpty ? order.userName : 'this customer'}\'s order (${order.shortCode})?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.bad),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel Order'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await ref.read(orderRepositoryProvider).cancelOrderAsStaff(order.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Order ${order.shortCode} cancelled.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to cancel order: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _advanceOrderStatus(
     BuildContext context,
     String orderId,
@@ -265,7 +303,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                               Navigator.pop(ctx);
                               final staffUid = ref.read(authProvider).profile?.uid;
                               try {
-                                await ref.read(orderRepositoryProvider).markPaymentPaid(
+                                await ref.read(ordersProvider.notifier).markPaymentPaid(
                                       order.id,
                                       handledBy: staffUid,
                                     );
@@ -927,7 +965,8 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                         ),
                                       ),
                                     ),
-                                  if (order.status == OrderStatus.ready)
+                                  if (order.status == OrderStatus.ready &&
+                                      order.type != OrderType.delivery)
                                     Expanded(
                                       child: BrandButton(
                                         label: 'Mark as Handed Off',
@@ -938,6 +977,61 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                         ),
                                       ),
                                     ),
+                                  if (order.status == OrderStatus.ready &&
+                                      order.type == OrderType.delivery)
+                                    Expanded(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 11,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.ok
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.ok
+                                                .withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            const Icon(
+                                              Icons.delivery_dining_rounded,
+                                              size: 17,
+                                              color: AppColors.ok,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Flexible(
+                                              child: Text(
+                                                (order.driverName ?? '')
+                                                        .trim()
+                                                        .isNotEmpty
+                                                    ? 'Out with ${order.driverName}'
+                                                    : 'Awaiting Rider Pickup',
+                                                style: GoogleFonts.figtree(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.ok,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  if (order.status == OrderStatus.received) ...[
+                                    const SizedBox(width: 8),
+                                    GhostButton(
+                                      label: 'Cancel',
+                                      onPressed: () =>
+                                          _cancelOrderFromKds(context, order),
+                                    ),
+                                  ],
                                   if (isUnpaid) ...[
                                     const SizedBox(width: 8),
                                     Expanded(

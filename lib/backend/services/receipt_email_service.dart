@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/services/smtp_service.dart';
 import 'package:orderacoffee/core/url_opener.dart';
 
 class ReceiptEmailResult {
@@ -13,6 +14,7 @@ class ReceiptEmailResult {
     required this.plainTextBody,
     required this.htmlBody,
     required this.channel,
+    this.errorMessage,
   });
 
   final bool sent;
@@ -21,21 +23,22 @@ class ReceiptEmailResult {
   final String plainTextBody;
   final String htmlBody;
   final String channel;
+  final String? errorMessage;
 }
 
-/// Formats and delivers digital order receipts via an optional HTTP email webhook,
-/// Firebase Trigger Email (`mail` collection), or user mail client fallback.
+/// Formats and delivers digital order receipts via free Gmail SMTP (`mailer` /
+/// [SmtpService]), an optional free HTTP webhook, or `mailto:` fallback on Web.
 class ReceiptEmailService {
   ReceiptEmailService({
     http.Client? httpClient,
-    FirebaseFirestore? firestore,
+    SmtpService? smtpService,
     String? webhookUrlOverride,
   })  : _httpClient = httpClient ?? http.Client(),
-        _firestore = firestore,
+        _smtpService = smtpService ?? SmtpService(),
         _webhookUrlOverride = webhookUrlOverride;
 
   final http.Client _httpClient;
-  final FirebaseFirestore? _firestore;
+  final SmtpService _smtpService;
   final String? _webhookUrlOverride;
 
   static const String webhookUrl = String.fromEnvironment(
@@ -47,6 +50,13 @@ class ReceiptEmailService {
 
   static String? sentRecipientFor(String orderId) =>
       _sentReceiptsByOrderId[orderId];
+
+  static void recordSentRecipient(String orderId, String email) {
+    final clean = email.trim();
+    if (orderId.isNotEmpty && clean.isNotEmpty) {
+      _sentReceiptsByOrderId[orderId] = clean;
+    }
+  }
 
   static void clearSentHistory() => _sentReceiptsByOrderId.clear();
 
@@ -225,11 +235,12 @@ class ReceiptEmailService {
         plainTextBody: plainTextBody,
         htmlBody: htmlBody,
         channel: 'none',
+        errorMessage: 'Please enter a valid recipient email address.',
       );
     }
 
-    _sentReceiptsByOrderId[order.id] = email;
-    var channel = 'local_outbox';
+    var channel = 'none';
+    var delivered = false;
 
     final effectiveWebhook = (_webhookUrlOverride ?? webhookUrl).trim();
     if (effectiveWebhook.isNotEmpty) {
@@ -253,51 +264,63 @@ class ReceiptEmailService {
             .timeout(const Duration(seconds: 8));
         if (response.statusCode >= 200 && response.statusCode < 300) {
           channel = 'webhook';
+          delivered = true;
         }
       } catch (_) {}
     }
 
-    FirebaseFirestore? fs = _firestore;
-    if (fs == null) {
-      try {
-        fs = FirebaseFirestore.instance;
-      } catch (_) {}
-    }
-    if (fs != null) {
-      try {
-        await fs.collection('mail').add({
-          'to': [email],
-          'message': {
-            'subject': subject,
-            'text': plainTextBody,
-            'html': htmlBody,
-          },
-          'orderId': order.id,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        if (channel == 'local_outbox') {
-          channel = 'firestore_mail';
-        }
-      } catch (_) {}
-    }
-
-    if (openMailClientFallback) {
-      final launched = await openExternalUrl(
-        buildMailtoUrl(order, recipientEmail: email),
-        newTab: false,
+    if (!delivered && !kIsWeb) {
+      final smtpSent = await _smtpService.sendReceiptEmail(
+        recipientEmail: email,
+        subject: subject,
+        plainTextBody: plainTextBody,
+        htmlBody: htmlBody,
       );
-      if (launched && channel == 'local_outbox') {
-        channel = 'mailto';
+      if (smtpSent) {
+        channel = 'smtp';
+        delivered = true;
       }
     }
 
+    if (!delivered && (openMailClientFallback || kIsWeb)) {
+      if (openMailClientFallback) {
+        final launched = await openExternalUrl(
+          buildMailtoUrl(order, recipientEmail: email),
+          newTab: false,
+        );
+        if (launched) {
+          channel = 'mailto';
+          delivered = true;
+        }
+      }
+    }
+
+    if (delivered) {
+      _sentReceiptsByOrderId[order.id] = email;
+      return ReceiptEmailResult(
+        sent: true,
+        recipientEmail: email,
+        subject: subject,
+        plainTextBody: plainTextBody,
+        htmlBody: htmlBody,
+        channel: channel,
+      );
+    }
+
+    final failureReason = kIsWeb
+        ? 'Direct SMTP cannot run in a browser. Choose "Open in Mail App" to send via your mail client.'
+        : (_smtpService.isConfigured
+            ? 'Failed to deliver email via SMTP. Please check your internet connection and try again.'
+            : 'SMTP credentials are not configured in .env (SMTP_USERNAME / SMTP_PASSWORD). Use "Open in Mail App" or configure Gmail SMTP.');
+
     return ReceiptEmailResult(
-      sent: true,
+      sent: false,
       recipientEmail: email,
       subject: subject,
       plainTextBody: plainTextBody,
       htmlBody: htmlBody,
-      channel: channel,
+      channel: 'none',
+      errorMessage: failureReason,
     );
   }
 }

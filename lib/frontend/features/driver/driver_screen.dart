@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
@@ -22,7 +23,7 @@ class DriverScreen extends ConsumerStatefulWidget {
 }
 
 class _DriverScreenState extends ConsumerState<DriverScreen> {
-  bool _isOnline = true;
+  bool? _onlineOverride;
   bool _isSubmitting = false;
   String? _activeOrderId;
 
@@ -41,6 +42,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     final authState = ref.watch(authProvider);
     final driverProfile = authState.profile;
     final driverUid = driverProfile?.uid ?? 'driver_demo';
+    final isOnline = _onlineOverride ?? (driverProfile?.isAvailable ?? true);
     final driverName = driverProfile?.name ?? 'Delivery Partner';
     final rawVehicleType = driverProfile?.vehicleType?.trim();
     final vehicleTypeLabel = (rawVehicleType != null && rawVehicleType.isNotEmpty)
@@ -173,10 +175,10 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                     Column(
                       children: [
                         Switch.adaptive(
-                          value: _isOnline,
+                          value: isOnline,
                           activeTrackColor: Colors.green,
                           onChanged: (val) async {
-                            setState(() => _isOnline = val);
+                            setState(() => _onlineOverride = val);
                             try {
                               await ref
                                   .read(driverProvider)
@@ -193,11 +195,11 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                           },
                         ),
                         Text(
-                          _isOnline ? 'Online' : 'Offline',
+                          isOnline ? 'Online' : 'Offline',
                           style: GoogleFonts.figtree(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: _isOnline ? Colors.green : Colors.grey,
+                            color: isOnline ? Colors.green : Colors.grey,
                           ),
                         ),
                       ],
@@ -267,6 +269,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                   ? _buildActiveDeliveryView(context, activeOrder, cardBg, lineCol, inkCol, muteCol, brandCol)
                   : _buildAvailableDeliveriesPool(
                       context,
+                      isOnline,
                       availableOrders,
                       cardBg,
                       lineCol,
@@ -369,10 +372,36 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                     child: GhostButton(
                       label: 'Call Customer',
                       icon: Icons.phone_in_talk_rounded,
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Dialing ${order.userName}...')),
+                      onPressed: () async {
+                        final primary =
+                            DriverNotifier.extractCustomerPhone(order);
+                        final backup = DriverNotifier.extractBackupPhone(order);
+                        final targetPhone = primary ?? backup;
+                        if (targetPhone == null || targetPhone.isEmpty) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'No customer phone listed on ${order.userName}\'s delivery note.',
+                                ),
+                              ),
+                            );
+                          }
+                          return;
+                        }
+                        final launched = await openExternalUrl(
+                          'tel:$targetPhone',
+                          newTab: false,
                         );
+                        if (!launched && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Customer phone: $targetPhone${backup != null && backup != targetPhone ? ' (Backup: $backup)' : ''}',
+                              ),
+                            ),
+                          );
+                        }
                       },
                     ),
                   ),
@@ -451,6 +480,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
 
   Widget _buildAvailableDeliveriesPool(
     BuildContext context,
+    bool isOnline,
     List<Order> orders,
     Color cardBg,
     Color lineCol,
@@ -461,7 +491,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     String driverName,
     String? driverPhone,
   ) {
-    if (!_isOnline) {
+    if (!isOnline) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,

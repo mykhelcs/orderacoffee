@@ -537,6 +537,41 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                         ),
                         const SizedBox(height: 8),
                       ],
+                      if (_currentOrder.paymentStatus != PaymentStatus.paid &&
+                          _currentOrder.status != OrderStatus.cancelled) ...[
+                        GhostButton(
+                          label: 'Mark Payment Paid',
+                          icon: Icons.payments_outlined,
+                          onPressed: () async {
+                            try {
+                              await ref
+                                  .read(adminProvider)
+                                  .markOrderPaid(_currentOrder.id);
+                              if (mounted) {
+                                setState(() {
+                                  _currentOrder = _currentOrder.copyWith(
+                                    paymentStatus: PaymentStatus.paid,
+                                  );
+                                });
+                              }
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Payment marked as PAID!'),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$e')),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       if (nextStatus != null)
                         BrandButton(
                           label: 'Advance to ${kOrderLabels[nextStatus.name] ?? nextStatus.name}',

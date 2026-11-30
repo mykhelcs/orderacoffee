@@ -4,12 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
+import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
 import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import 'package:orderacoffee/backend/services/stripe_service.dart';
 import '../auth/auth_provider.dart';
 
 // ─── Production Repository & Service Providers ───────────────────────────────
+
+final locationServiceProvider = Provider<LocationService>((ref) {
+  return const LocationService();
+});
 
 final orderRepositoryProvider = Provider<OrderRepository>((ref) {
   return OrderRepository();
@@ -249,9 +254,6 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         lastPaymongoSession: session,
         lastStripeIntent: stripeIntent,
       );
-      if (stripeIntent == null) {
-        unawaited(_autoSendReceiptForOrder(id, fallbackDraft: effectiveDraft));
-      }
       return id;
     } catch (e) {
       state = state.copyWith(isPlacingOrder: false, error: e.toString());
@@ -303,9 +305,54 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       );
     }
 
-    if (order != null && (order.userEmail ?? '').trim().contains('@')) {
-      await _receiptEmail.sendOrderReceipt(order);
+    if (order != null &&
+        order.paymentStatus == PaymentStatus.paid &&
+        (order.userEmail ?? '').trim().contains('@')) {
+      final res = await _receiptEmail.sendOrderReceipt(order);
+      if (res.sent) {
+        await _repo.updateReceiptEmailStatus(
+          order.id,
+          receiptSentTo: res.recipientEmail,
+          receiptSentAt: DateTime.now(),
+          receiptEmailStatus: 'sent',
+        );
+      }
     }
+  }
+
+  /// Deletes an abandoned unpaid Stripe draft so unpaid orders do not linger
+  /// in Order History and the customer can modify their cart in Checkout.
+  Future<void> cancelAbandonedStripeOrder(
+    String orderId, {
+    String? paymentIntentId,
+  }) async {
+    Order? existing;
+    if (_ref != null) {
+      try {
+        existing = await _repo.getOrder(orderId);
+      } catch (_) {}
+    }
+
+    if (paymentIntentId != null && paymentIntentId.isNotEmpty) {
+      try {
+        await _stripe.cancelPaymentIntent(paymentIntentId);
+      } catch (_) {}
+    }
+    try {
+      await _repo.deleteUnpaidOrder(orderId);
+      if (existing != null &&
+          _ref != null &&
+          (existing.discount > 0 || (existing.rewardCode ?? '').isNotEmpty)) {
+        await _ref.read(authProvider.notifier).syncOrderStampDelta(
+              8,
+              targetUserId: existing.userId,
+            );
+      }
+    } catch (_) {}
+    state = state.copyWith(
+      clearTrackingOrderId: true,
+      clearStripeIntent: true,
+    );
   }
 
   Future<void> completeStripePayment(
@@ -483,20 +530,20 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     bool openMailClient = false,
   }) async {
     final trimmed = recipientEmail?.trim();
-    if (trimmed != null &&
-        trimmed.isNotEmpty &&
-        trimmed != (order.userEmail ?? '').trim()) {
-      await _repo.updatePaymentStatus(
-        order.id,
-        order.paymentStatus,
-        userEmail: trimmed,
-      );
-    }
-    return _receiptEmail.sendOrderReceipt(
+    final res = await _receiptEmail.sendOrderReceipt(
       order,
       overrideEmail: trimmed,
       openMailClientFallback: openMailClient,
     );
+    if (res.sent) {
+      await _repo.updateReceiptEmailStatus(
+        order.id,
+        receiptSentTo: res.recipientEmail,
+        receiptSentAt: DateTime.now(),
+        receiptEmailStatus: 'sent',
+      );
+    }
+    return res;
   }
 
   Future<void> advanceStatus(String orderId, OrderStatus next) async {
@@ -518,6 +565,19 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
             targetUserId: existing.userId,
           );
     }
+
+    if (next == OrderStatus.completed &&
+        existing != null &&
+        !existing.isReceiptEmailed &&
+        (existing.userEmail ?? '').trim().contains('@')) {
+      unawaited(_autoSendReceiptForOrder(orderId));
+    }
+  }
+
+  /// Staff cashier records cash payment as paid and emails receipt if available.
+  Future<void> markPaymentPaid(String orderId, {String? handledBy}) async {
+    await _repo.markPaymentPaid(orderId, handledBy: handledBy);
+    unawaited(_autoSendReceiptForOrder(orderId));
   }
 
   Future<void> cancelOrder(String orderId) async {

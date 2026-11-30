@@ -402,6 +402,9 @@ class Order {
     this.tableReleased = false,
     this.pickupTime,
     this.serveware,
+    this.receiptSentTo,
+    this.receiptSentAt,
+    this.receiptEmailStatus,
     this.createdAt,
     this.updatedAt,
   });
@@ -447,8 +450,15 @@ class Order {
   final bool tableReleased;
   final String? pickupTime;
   final String? serveware;
+  final String? receiptSentTo;
+  final DateTime? receiptSentAt;
+  final String? receiptEmailStatus;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+
+  bool get isReceiptEmailed =>
+      receiptEmailStatus == 'sent' &&
+      (receiptSentTo ?? '').trim().isNotEmpty;
 
   double get computedSubtotal =>
       subtotal ?? items.fold(0.0, (acc, item) => acc + item.total);
@@ -552,6 +562,9 @@ class Order {
       tableReleased: map['tableReleased'] as bool? ?? false,
       pickupTime: map['pickupTime'] as String?,
       serveware: map['serveware'] as String?,
+      receiptSentTo: map['receiptSentTo'] as String?,
+      receiptSentAt: parseDate(map['receiptSentAt']),
+      receiptEmailStatus: map['receiptEmailStatus'] as String?,
       createdAt: parseDate(map['createdAt']),
       updatedAt: parseDate(map['updatedAt']),
     );
@@ -605,6 +618,11 @@ class Order {
       'tableReleased': tableReleased,
       if (pickupTime != null) 'pickupTime': pickupTime,
       if (serveware != null) 'serveware': serveware,
+      if (receiptSentTo != null) 'receiptSentTo': receiptSentTo,
+      if (receiptSentAt != null)
+        'receiptSentAt': Timestamp.fromDate(receiptSentAt!),
+      if (receiptEmailStatus != null)
+        'receiptEmailStatus': receiptEmailStatus,
       if (createdAt != null) 'createdAt': Timestamp.fromDate(createdAt!),
       if (updatedAt != null) 'updatedAt': Timestamp.fromDate(updatedAt!),
     };
@@ -652,6 +670,9 @@ class Order {
     bool? tableReleased,
     String? pickupTime,
     String? serveware,
+    String? receiptSentTo,
+    DateTime? receiptSentAt,
+    String? receiptEmailStatus,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -700,6 +721,9 @@ class Order {
       tableReleased: tableReleased ?? this.tableReleased,
       pickupTime: pickupTime ?? this.pickupTime,
       serveware: serveware ?? this.serveware,
+      receiptSentTo: receiptSentTo ?? this.receiptSentTo,
+      receiptSentAt: receiptSentAt ?? this.receiptSentAt,
+      receiptEmailStatus: receiptEmailStatus ?? this.receiptEmailStatus,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

@@ -124,5 +124,56 @@ void main() {
       expect(find.textContaining('295'), findsOneWidget);
       expect(find.text('Confirm Cash Receipt'), findsOneWidget);
     });
+
+    testWidgets('Ready Delivery order shows Awaiting Rider Pickup instead of Handed Off, while Received order shows Cancel', (tester) async {
+      final deliveryReady = Order(
+        id: 'ORD-READY-DELIV',
+        userId: 'cust_3',
+        userName: 'Alex Rivera',
+        items: const [
+          OrderItem(itemId: 'latte', name: 'Spanish Latte', qty: 1, unitPrice: 170),
+        ],
+        total: 215,
+        type: OrderType.delivery,
+        address: 'Cebu Business Park',
+        status: OrderStatus.ready,
+        payment: PaymentMethod.stripe,
+        paymentStatus: PaymentStatus.paid,
+        createdAt: DateTime.now().subtract(const Duration(minutes: 6)),
+      );
+      final receivedOrder = Order(
+        id: 'ORD-REC-1',
+        userId: 'cust_4',
+        userName: 'Nina Cruz',
+        items: const [
+          OrderItem(itemId: 'esp', name: 'Espresso', qty: 1, unitPrice: 110),
+        ],
+        total: 110,
+        type: OrderType.pickup,
+        status: OrderStatus.received,
+        payment: PaymentMethod.stripe,
+        paymentStatus: PaymentStatus.pending,
+        createdAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            liveQueueStreamProvider.overrideWith(
+              (ref) => Stream.value([deliveryReady, receivedOrder]),
+            ),
+            allOrdersStreamProvider.overrideWith(
+              (ref) => Stream.value([deliveryReady, receivedOrder]),
+            ),
+          ],
+          child: const MaterialApp(home: StaffScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Awaiting Rider Pickup'), findsOneWidget);
+      expect(find.text('Mark as Handed Off'), findsNothing);
+      expect(find.text('Cancel'), findsOneWidget);
+    });
   });
 }

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:orderacoffee/frontend/theme/theme.dart';
+import 'package:orderacoffee/core/philippine_phone_input_formatter.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
@@ -14,6 +15,7 @@ import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
 import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
+import 'package:orderacoffee/frontend/widgets/philippine_phone_field.dart';
 import 'package:orderacoffee/frontend/widgets/stripe_payment_sheet.dart';
 import '../auth/auth_provider.dart';
 import '../cart/cart_provider.dart';
@@ -69,10 +71,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _addressController = TextEditingController();
   String _receiptEmail = '';
   bool _callUponArrivalActive = false;
-  String _arrivalPrimaryPhone = '';
   String _arrivalBackupPhone = '';
+  bool _hasAutoDetectedDeliveryGps = false;
+  bool _isLocatingGps = false;
+  GpsLocationStatus? _lastGpsStatus;
   String? _validationError;
-  
+
   // Pickup sub-choice: 'To-Go' or 'Dine-In'
   String _pickupSubChoice = 'To-Go';
 
@@ -82,7 +86,28 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     unawaited(StripeConfig.loadRuntimeKeys());
     final profile = ref.read(authProvider).profile;
     _receiptEmail = profile?.email ?? '';
-    _arrivalPrimaryPhone = profile?.phone ?? '';
+  }
+
+  /// Extracts canonical 10-digit PH mobile string (`9XXXXXXXXX`) from stored phone.
+  String _extractPh10Digits(String raw) {
+    var digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('63') && digits.length > 2) {
+      digits = digits.substring(2);
+    } else if (digits.startsWith('09') && digits.length >= 2) {
+      digits = digits.substring(1);
+    }
+    if (digits.length > 10) {
+      digits = digits.substring(digits.length - 10);
+    }
+    return digits;
+  }
+
+  String _formatPhDisplay(String raw) {
+    final digits = _extractPh10Digits(raw);
+    if (digits.length == 10 && digits.startsWith('9')) {
+      return '+63 ${PhilippinePhoneInputFormatter.formatDigits(digits)}';
+    }
+    return raw.trim();
   }
 
   @override
@@ -110,8 +135,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   PaymentMethod get _effectivePayment {
-    if (_selectedType == OrderType.pickup) {
-      // For Pickup (both To-Go and Dine-In), require online Stripe payment.
+    if (_selectedType != OrderType.delivery) {
+      // In-store orders (Pickup To-Go & Dine-In) require online Stripe payment.
       return PaymentMethod.stripe;
     }
     if (_selectedPayment == PaymentMethod.cash ||
@@ -147,17 +172,132 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         : kLoyaltyRewardDiscount;
   }
 
-  Future<void> _detectGpsLocation() async {
-    final coords = await const LocationService().getCurrentLocation();
+  Future<void> _detectGpsLocation({bool autoTriggered = false}) async {
+    if (_isLocatingGps) return;
+    final locSvc = ref.read(locationServiceProvider);
+    setState(() => _isLocatingGps = true);
+
+    final outcome = await locSvc.detectCurrentLocation();
     if (!mounted) return;
-    setState(() {
-      _deliveryCoords = coords;
-      if (_addressController.text.trim().isEmpty) {
-        _addressController.text =
-            'Pinned Location (${coords.latitude.toStringAsFixed(4)}, ${coords.longitude.toStringAsFixed(4)})';
+
+    if (outcome.isSuccess && outcome.coordinates != null) {
+      final coords = outcome.coordinates!;
+      final nearest = LocationService.findNearestBranch(coords);
+      final currentAddr = _addressController.text.trim();
+      final shouldReplaceAddr = currentAddr.isEmpty ||
+          currentAddr.startsWith('Pinned Location') ||
+          currentAddr.startsWith('Pinned (');
+
+      setState(() {
+        _isLocatingGps = false;
+        _lastGpsStatus = GpsLocationStatus.success;
+        _deliveryCoords = coords;
+        _selectedBranch = nearest;
+        if (shouldReplaceAddr) {
+          _addressController.text =
+              'Pinned Location (${coords.latitude.toStringAsFixed(4)}, ${coords.longitude.toStringAsFixed(4)})';
+        }
+        _validationError = null;
+      });
+
+      if (shouldReplaceAddr) {
+        final resolved = await locSvc.reverseGeocode(coords);
+        if (!mounted || resolved == null || resolved.isEmpty) return;
+        final latestAddr = _addressController.text.trim();
+        if (latestAddr.isEmpty || latestAddr.startsWith('Pinned Location')) {
+          setState(() {
+            _addressController.text = resolved;
+          });
+        }
       }
-      _validationError = null;
+      return;
+    }
+
+    setState(() {
+      _isLocatingGps = false;
+      _lastGpsStatus = outcome.status;
     });
+
+    if (outcome.status == GpsLocationStatus.serviceDisabled ||
+        outcome.status == GpsLocationStatus.permissionDenied ||
+        outcome.status == GpsLocationStatus.permissionDeniedForever) {
+      await _showLocationPromptDialog(outcome.status, locSvc);
+    } else if (!autoTriggered && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Unable to read GPS right now. Tap the map to pin your location or enter your address.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showLocationPromptDialog(
+    GpsLocationStatus status,
+    LocationService locSvc,
+  ) async {
+    final isServiceOff = status == GpsLocationStatus.serviceDisabled;
+    final isDeniedForever = status == GpsLocationStatus.permissionDeniedForever;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.location_off_rounded, color: AppColors.warn),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isServiceOff
+                      ? 'Device Location Is Off'
+                      : 'Location Permission Needed',
+                  style: GoogleFonts.figtree(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            isServiceOff
+                ? 'Turn on device GPS so CafeGO can automatically detect your delivery address and nearest branch. You can also drop a pin on the map or type your address manually.'
+                : 'Allow location access for CafeGO to auto-detect your delivery pin. You can open Settings to enable it or enter your address manually.',
+            style: GoogleFonts.figtree(fontSize: 13.5, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Enter Manually'),
+            ),
+            if (!isServiceOff && !isDeniedForever)
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_detectGpsLocation());
+                },
+                child: const Text('Try Again'),
+              ),
+            FilledButton.icon(
+              icon: const Icon(Icons.settings_outlined, size: 17),
+              label: Text(
+                isServiceOff ? 'Location Settings' : 'App Settings',
+              ),
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                if (isServiceOff) {
+                  await locSvc.openLocationSettings();
+                } else {
+                  await locSvc.openAppSettings();
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _promptOrderNote() async {
@@ -200,57 +340,18 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
   }
 
-  Future<void> _promptReceiptEmail(String defaultEmail) async {
-    final initial =
-        _receiptEmail.trim().isNotEmpty ? _receiptEmail.trim() : defaultEmail;
-    final controller = TextEditingController(text: initial);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text(
-            'Receipt Email',
-            style: GoogleFonts.figtree(fontWeight: FontWeight.w700),
-          ),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.emailAddress,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'you@example.com',
-              prefixIcon: Icon(Icons.mark_email_read_outlined, size: 18),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-              child: const Text('Save Email'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (result != null && mounted) {
-      setState(() {
-        _receiptEmail = result;
-      });
-    }
-  }
-
   Future<void> _showCallUponArrivalCard({
     required String customerName,
     required String customerPhone,
   }) async {
-    final initialPrimary = _arrivalPrimaryPhone.trim().isNotEmpty
-        ? _arrivalPrimaryPhone.trim()
-        : customerPhone.trim();
-    final primaryCtrl = TextEditingController(text: initialPrimary);
-    final backupCtrl = TextEditingController(text: _arrivalBackupPhone.trim());
+    final syncedPrimary = _formatPhDisplay(customerPhone);
+    final primaryDigits = _extractPh10Digits(customerPhone);
+    final formKey = GlobalKey<FormState>();
+    final backupCtrl = TextEditingController(
+      text: PhilippinePhoneInputFormatter.formatDigits(
+        _extractPh10Digits(_arrivalBackupPhone),
+      ),
+    );
 
     final addressDisplay = _addressController.text.trim().isNotEmpty
         ? _addressController.text.trim()
@@ -258,8 +359,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final nameDisplay =
         customerName.trim().isNotEmpty ? customerName.trim() : 'Customer';
 
-    final saved =
-        await showDialog<({String primary, String backup})>(
+    final saved = await showDialog<String?>(
       context: context,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
@@ -290,70 +390,134 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             ],
           ),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: surfaceCol,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Customer Information',
-                        style: GoogleFonts.figtree(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: muteCol,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: surfaceCol,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Customer Information',
+                          style: GoogleFonts.figtree(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: muteCol,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Name: $nameDisplay',
-                        style: GoogleFonts.figtree(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: inkCol,
+                        const SizedBox(height: 6),
+                        Text(
+                          'Name: $nameDisplay',
+                          style: GoogleFonts.figtree(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Address: $addressDisplay',
-                        style: GoogleFonts.figtree(
-                          fontSize: 12.5,
-                          color: inkCol,
+                        const SizedBox(height: 3),
+                        Text(
+                          'Address: $addressDisplay',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12.5,
+                            color: inkCol,
+                          ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Primary Phone (Synced from Account)',
+                    style: GoogleFonts.figtree(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: muteCol,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    key: const Key('call_upon_arrival_primary_phone'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: surfaceCol,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: muteCol.withValues(alpha: 0.25),
                       ),
-                    ],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          size: 16,
+                          color: AppColors.crema,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            syncedPrimary.isNotEmpty
+                                ? syncedPrimary
+                                : 'No phone on account yet',
+                            style: GoogleFonts.figtree(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: syncedPrimary.isNotEmpty
+                                  ? inkCol
+                                  : AppColors.bad,
+                            ),
+                          ),
+                        ),
+                        if (syncedPrimary.isEmpty)
+                          TextButton(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              context.go('/profile');
+                            },
+                            child: const Text('Add'),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: primaryCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Primary Phone Number',
-                    hintText: '+63 9XX XXX XXXX',
-                    prefixIcon: Icon(Icons.phone_outlined, size: 18),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Extra / Backup Number (Optional)',
+                    style: GoogleFonts.figtree(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: muteCol,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: backupCtrl,
-                  keyboardType: TextInputType.phone,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Extra / Backup Number (If Unreachable)',
-                    hintText: 'Alternate mobile or landline',
-                    prefixIcon: Icon(Icons.phone_forwarded_outlined, size: 18),
+                  const SizedBox(height: 6),
+                  PhilippinePhoneField(
+                    controller: backupCtrl,
+                    validator: (val) {
+                      final trimmed = (val ?? '').trim();
+                      if (trimmed.isEmpty) return null; // Optional field
+                      final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+                      if (digits.length != 10 || !digits.startsWith('9')) {
+                        return 'Enter a valid 10-digit number starting with 9';
+                      }
+                      if (primaryDigits.isNotEmpty && digits == primaryDigits) {
+                        return 'Backup number should differ from primary phone';
+                      }
+                      return null;
+                    },
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -362,10 +526,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop((
-                primary: primaryCtrl.text.trim(),
-                backup: backupCtrl.text.trim(),
-              )),
+              onPressed: () {
+                if (!(formKey.currentState?.validate() ?? true)) return;
+                final backupDigits =
+                    backupCtrl.text.replaceAll(RegExp(r'\D'), '');
+                final formattedBackup = backupDigits.isEmpty
+                    ? ''
+                    : '+63 ${PhilippinePhoneInputFormatter.formatDigits(backupDigits)}';
+                Navigator.of(ctx).pop(formattedBackup);
+              },
               child: const Text('Confirm'),
             ),
           ],
@@ -376,8 +545,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     if (saved != null && mounted) {
       setState(() {
         _callUponArrivalActive = true;
-        _arrivalPrimaryPhone = saved.primary;
-        _arrivalBackupPhone = saved.backup;
+        _arrivalBackupPhone = saved;
 
         final parts = _orderNote
             .split(' • ')
@@ -386,8 +554,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 !p.trim().startsWith('Call upon arrival'))
             .toList();
         final phoneParts = <String>[
-          if (saved.primary.isNotEmpty) 'Phone: ${saved.primary}',
-          if (saved.backup.isNotEmpty) 'Backup: ${saved.backup}',
+          if (syncedPrimary.isNotEmpty) 'Phone: $syncedPrimary',
+          if (saved.isNotEmpty) 'Backup: $saved',
         ];
         final callSegment = phoneParts.isEmpty
             ? 'Call upon arrival'
@@ -482,23 +650,47 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       );
 
       final orderId = await ref.read(ordersProvider.notifier).placeOrder(draft);
-      if (discount > 0) {
-        ref.read(authProvider.notifier).clearActiveRewardCode();
-      }
-      ref.read(cartProvider.notifier).clear();
-
       if (!mounted) return;
 
       final stripeIntent = ref.read(ordersProvider).lastStripeIntent;
       if (paymentMethod.isStripe && stripeIntent != null) {
-        await showStripePaymentSheet(
+        final paid = await showStripePaymentSheet(
           context: context,
           ref: ref,
           orderId: orderId,
           initialIntent: stripeIntent,
           amount: draft.total,
         );
+        if (!paid) {
+          await ref.read(ordersProvider.notifier).cancelAbandonedStripeOrder(
+                orderId,
+                paymentIntentId: stripeIntent.id,
+              );
+          if (discount > 0 && redeemedInThisAttempt) {
+            final currentStamps = ref.read(authProvider).profile?.stamps ?? 0;
+            if (currentStamps < (user?.stamps ?? 0)) {
+              await ref.read(authProvider.notifier).refundRedeemedStamps(
+                    count: 8,
+                    restoreRewardCode: rewardCode,
+                  );
+            }
+          }
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content:
+                    Text('Payment cancelled. Your cart items are still saved.'),
+              ),
+            );
+          }
+          return;
+        }
       }
+
+      if (discount > 0) {
+        ref.read(authProvider.notifier).clearActiveRewardCode();
+      }
+      ref.read(cartProvider.notifier).clear();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -560,7 +752,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
     final bgCol = isDark ? AppColors.bgDark : AppColors.bgLight;
 
-    final availablePaymentMethods = const [
+    const availablePaymentMethods = [
       PaymentMethod.cash,
       PaymentMethod.stripe,
     ];
@@ -602,27 +794,35 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 children: [
                   _OrderTypeSegment(
                     label: 'Pickup',
-                    isSelected: _selectedType == OrderType.pickup,
+                    isSelected: _selectedType != OrderType.delivery,
                     onTap: () => setState(() {
-                      _selectedType = OrderType.pickup;
+                      _selectedType = _pickupSubChoice == 'Dine-In'
+                          ? OrderType.dineIn
+                          : OrderType.pickup;
                       _validationError = null;
                     }),
                   ),
                   _OrderTypeSegment(
                     label: 'Delivery',
                     isSelected: _selectedType == OrderType.delivery,
-                    onTap: () => setState(() {
-                      _selectedType = OrderType.delivery;
-                      _validationError = null;
-                    }),
+                    onTap: () {
+                      setState(() {
+                        _selectedType = OrderType.delivery;
+                        _validationError = null;
+                      });
+                      if (!_hasAutoDetectedDeliveryGps) {
+                        _hasAutoDetectedDeliveryGps = true;
+                        unawaited(_detectGpsLocation(autoTriggered: true));
+                      }
+                    },
                   ),
                 ],
               ),
             ),
 
             const SizedBox(height: 14),
-            // Pickup Sub-Choice: To-Go or Dine-In (shown only when Pickup selected)
-            if (_selectedType == OrderType.pickup) ...[
+            // Pickup Sub-Choice: To-Go or Dine-In (shown for in-store Pickup / Dine-In)
+            if (_selectedType != OrderType.delivery) ...[
               Text(
                 'Pickup Type',
                 style: GoogleFonts.figtree(
@@ -650,8 +850,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     selected: isSelected,
                     selectedColor: inkCol,
                     backgroundColor: cardBg,
-                    onSelected: (_) =>
-                        setState(() => _pickupSubChoice = type),
+                    onSelected: (_) => setState(() {
+                      _pickupSubChoice = type;
+                      _selectedType = type == 'Dine-In'
+                          ? OrderType.dineIn
+                          : OrderType.pickup;
+                    }),
                   );
                 }).toList(),
               ),
@@ -695,7 +899,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             ),
 
             // Conditional Inputs by OrderType (Pickup / Dine-in / Delivery)
-            if (_selectedType == OrderType.pickup) ...[
+            if (_selectedType != OrderType.delivery) ...[
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -709,8 +913,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          Icons.store_mall_directory_outlined,
+                        Icon(
+                          _selectedType == OrderType.dineIn
+                              ? Icons.table_restaurant_outlined
+                              : Icons.store_mall_directory_outlined,
                           size: 20,
                           color: AppColors.crema,
                         ),
@@ -740,38 +946,123 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Text(
-                      'Pickup Time',
-                      style: GoogleFonts.figtree(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: muteCol,
+                    if (_selectedType == OrderType.pickup) ...[
+                      Text(
+                        'Pickup Time',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: muteCol,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: _pickupSlots.map((slot) {
-                        final isSel = _selectedPickupTime == slot;
-                        return ChoiceChip(
-                          label: Text(
-                            slot,
-                            style: GoogleFonts.figtree(
-                              fontSize: 12,
-                              fontWeight:
-                                  isSel ? FontWeight.w700 : FontWeight.w500,
-                              color: isSel ? cardBg : inkCol,
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: _pickupSlots.map((slot) {
+                          final isSel = _selectedPickupTime == slot;
+                          return ChoiceChip(
+                            label: Text(
+                              slot,
+                              style: GoogleFonts.figtree(
+                                fontSize: 12,
+                                fontWeight:
+                                    isSel ? FontWeight.w700 : FontWeight.w500,
+                                color: isSel ? cardBg : inkCol,
+                              ),
                             ),
+                            selected: isSel,
+                            selectedColor: inkCol,
+                            backgroundColor: cardBg,
+                            onSelected: (_) =>
+                                setState(() => _selectedPickupTime = slot),
+                          );
+                        }).toList(),
+                      ),
+                    ] else ...[
+                      Text(
+                        'Table Seating',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: muteCol,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: lineCol),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: effectiveTable,
+                            isExpanded: true,
+                            items: _tableOptions.map((table) {
+                              final occupied =
+                                  OrderRepository.isTableOccupiedForBranch(
+                                _selectedBranch.id,
+                                table,
+                                allOrders,
+                              );
+                              final statusText =
+                                  occupied ? 'Occupied' : 'Available';
+                              return DropdownMenuItem<String>(
+                                value: table,
+                                enabled: !occupied || table == effectiveTable,
+                                child: Text(
+                                  '$table • $statusText',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 13,
+                                    color: occupied ? muteCol : inkCol,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _selectedTable = val);
+                              }
+                            },
                           ),
-                          selected: isSel,
-                          selectedColor: inkCol,
-                          backgroundColor: cardBg,
-                          onSelected: (_) =>
-                              setState(() => _selectedPickupTime = slot),
-                        );
-                      }).toList(),
-                    ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Serveware',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: muteCol,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: _servewareOptions.map((opt) {
+                          final isSel = _selectedServeware == opt;
+                          return ChoiceChip(
+                            label: Text(
+                              opt,
+                              style: GoogleFonts.figtree(
+                                fontSize: 12,
+                                fontWeight:
+                                    isSel ? FontWeight.w700 : FontWeight.w500,
+                                color: isSel ? cardBg : inkCol,
+                              ),
+                            ),
+                            selected: isSel,
+                            selectedColor: inkCol,
+                            backgroundColor: cardBg,
+                            onSelected: (_) =>
+                                setState(() => _selectedServeware = opt),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -813,7 +1104,75 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   prefixIcon: Icon(Icons.location_on_outlined, size: 20),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (_isLocatingGps) ...[
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Detecting your GPS location...',
+                      style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
+                    ),
+                  ] else if (_lastGpsStatus ==
+                          GpsLocationStatus.serviceDisabled ||
+                      _lastGpsStatus == GpsLocationStatus.permissionDenied ||
+                      _lastGpsStatus ==
+                          GpsLocationStatus.permissionDeniedForever) ...[
+                    const Icon(
+                      Icons.location_off_outlined,
+                      size: 15,
+                      color: AppColors.warn,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _lastGpsStatus == GpsLocationStatus.serviceDisabled
+                            ? 'Device GPS is off — enable GPS or drop a map pin.'
+                            : 'Location access denied — open Settings or enter manually.',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          color: AppColors.warn,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        final locSvc = ref.read(locationServiceProvider);
+                        if (_lastGpsStatus ==
+                            GpsLocationStatus.serviceDisabled) {
+                          locSvc.openLocationSettings();
+                        } else {
+                          locSvc.openAppSettings();
+                        }
+                      },
+                      child: const Text('Settings'),
+                    ),
+                  ] else ...[
+                    Icon(Icons.my_location_rounded, size: 14, color: muteCol),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Tap map to pin or use GPS to auto-detect.',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          color: muteCol,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _detectGpsLocation(),
+                      child: const Text('Use GPS'),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
               LiveOrderMap(
                 height: 200,
                 branchLocation: _selectedBranch.coordinates,
@@ -944,7 +1303,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                               ),
                             ),
                             Text(
-                              'Phone: ${_arrivalPrimaryPhone.isNotEmpty ? _arrivalPrimaryPhone : (user?.phone ?? 'Not provided')}',
+                              'Phone: ${(user?.phone ?? '').trim().isNotEmpty ? _formatPhDisplay(user!.phone) : 'Not provided'}',
                               style: GoogleFonts.figtree(
                                 fontSize: 12,
                                 color: inkCol,
@@ -1012,7 +1371,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     runSpacing: 8,
                     children: availablePaymentMethods.map((method) {
                       final isCashDisabledForPickup =
-                          _selectedType == OrderType.pickup &&
+                          _selectedType != OrderType.delivery &&
                               method == PaymentMethod.cash;
                       final isSelected =
                           !isCashDisabledForPickup && paymentMethod == method;
@@ -1061,8 +1420,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    _selectedType == OrderType.pickup
-                        ? 'Cash payment is disabled for pickup orders. Instant authorization via ${paymentMethod.label}.'
+                    _selectedType != OrderType.delivery
+                        ? 'Cash payment is disabled for in-store pickup and dine-in orders. Instant authorization via ${paymentMethod.label}.'
                         : paymentMethod.isOnlinePayment
                             ? 'Instant payment authorization via Stripe (Card, Apple Pay, Google Pay). Kitchen starts preparing immediately once paid.'
                             : 'Order stays in queue until payment is confirmed by cashier/staff before preparation begins.',

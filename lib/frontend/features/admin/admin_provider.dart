@@ -90,7 +90,7 @@ class AdminNotifier {
   Future<void> markOrderPaid(String orderId) async {
     final adminUid = _ref.read(authProvider).profile?.uid;
     await _ref
-        .read(orderRepositoryProvider)
+        .read(ordersProvider.notifier)
         .markPaymentPaid(orderId, handledBy: adminUid);
   }
 

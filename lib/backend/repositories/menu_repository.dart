@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:orderacoffee/backend/services/cloudinary_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 import 'package:orderacoffee/backend/seed/seed_menu_data.dart';
 import '../models/menu_item.dart';
@@ -10,12 +10,12 @@ import '../models/menu_item.dart';
 class MenuRepository {
   MenuRepository({
     FirebaseFirestore? firestore,
-    FirebaseStorage? storage,
+    CloudinaryService? cloudinary,
   })  : _firestore = firestore,
-        _storage = storage;
+        _cloudinary = cloudinary ?? CloudinaryService();
 
   final FirebaseFirestore? _firestore;
-  final FirebaseStorage? _storage;
+  final CloudinaryService _cloudinary;
 
   // In-memory & disk client cache for slow network / offline readiness
   static List<MenuItem> _memoryCache = [];
@@ -52,15 +52,6 @@ class MenuRepository {
     if (_firestore != null) return _firestore;
     try {
       return FirebaseFirestore.instance;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  FirebaseStorage? get storage {
-    if (_storage != null) return _storage;
-    try {
-      return FirebaseStorage.instance;
     } catch (_) {
       return null;
     }
@@ -293,30 +284,36 @@ class MenuRepository {
     }
   }
 
-  /// M10: Upload photo to Firebase Storage and update imageUrl in Firestore (Admin)
+  /// M10: Upload photo to Cloudinary (or bounded Data URI fallback) and update imageUrl in Firestore (Admin)
   Future<String> uploadPhoto(String id, Uint8List photoBytes, {String mimeType = 'image/jpeg'}) async {
-    final st = storage;
-    if (st == null) throw const ValidationFailure('Firebase Storage is not initialized');
     try {
-      final ref = st.ref('menu/$id.jpg');
-      final metadata = SettableMetadata(contentType: mimeType);
-      await ref.putData(photoBytes, metadata);
-      final downloadUrl = await ref.getDownloadURL();
-      await updateItem(id, {'imageUrl': downloadUrl});
-      return downloadUrl;
+      final imageUrl = await _cloudinary.uploadOrFallbackDataUri(
+        photoBytes,
+        filename: '$id.jpg',
+        subfolder: 'menu',
+        mimeType: mimeType,
+      );
+      if (firestore != null) {
+        try {
+          await updateItem(id, {'imageUrl': imageUrl});
+        } catch (_) {
+          // Item may not exist yet when creating a brand new menu item
+        }
+      }
+      return imageUrl;
+    } on AppException {
+      rethrow;
     } catch (e) {
       throw ValidationFailure('Failed to upload photo: $e');
     }
   }
 
-  /// M11: Delete photo from Storage and clear imageUrl (Admin)
+  /// M11: Clear imageUrl in Firestore (Admin)
   Future<void> deletePhoto(String id) async {
-    final st = storage;
-    if (st == null) return;
     try {
-      final ref = st.ref('menu/$id.jpg');
-      await ref.delete();
       await updateItem(id, {'imageUrl': null});
+    } on AppException {
+      rethrow;
     } catch (e) {
       throw ValidationFailure('Failed to delete photo: $e');
     }

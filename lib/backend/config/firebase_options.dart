@@ -55,7 +55,6 @@ class DefaultFirebaseOptions {
     messagingSenderId: '580881321800',
     projectId: 'coughfee-app',
     authDomain: 'coughfee-app.firebaseapp.com',
-    storageBucket: 'coughfee-app.firebasestorage.app',
     measurementId: 'G-RVPLZMXZDF',
   );
 
@@ -64,6 +63,5 @@ class DefaultFirebaseOptions {
     appId: '1:580881321800:android:8c167f4dedc987f70d6d7d',
     messagingSenderId: '580881321800',
     projectId: 'coughfee-app',
-    storageBucket: 'coughfee-app.firebasestorage.app',
   );
 }

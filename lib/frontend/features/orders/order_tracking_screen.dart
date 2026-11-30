@@ -1281,35 +1281,44 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                 ],
                               ),
                               const SizedBox(height: 14),
-                              if ((ReceiptEmailService.sentRecipientFor(
-                                            order.id,
-                                          ) ??
-                                          order.userEmail ??
-                                          '')
-                                      .trim()
-                                  .isNotEmpty) ...[
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.mark_email_read_outlined,
-                                      size: 16,
-                                      color: AppColors.ok,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Receipt email: ${ReceiptEmailService.sentRecipientFor(order.id) ?? order.userEmail!.trim()}',
-                                        style: GoogleFonts.figtree(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.ok,
-                                        ),
+                              Builder(
+                                builder: (context) {
+                                  final emailedTo = order.isReceiptEmailed
+                                      ? order.receiptSentTo!.trim()
+                                      : (ReceiptEmailService.sentRecipientFor(
+                                                  order.id) ??
+                                              '')
+                                          .trim();
+                                  if (emailedTo.isEmpty) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Column(
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.mark_email_read_outlined,
+                                            size: 16,
+                                            color: AppColors.ok,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              'Receipt emailed to $emailedTo',
+                                              style: GoogleFonts.figtree(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppColors.ok,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                              ],
+                                      const SizedBox(height: 10),
+                                    ],
+                                  );
+                                },
+                              ),
                               GhostButton(
                                 label: 'View / Email Receipt',
                                 icon: Icons.receipt_long_outlined,

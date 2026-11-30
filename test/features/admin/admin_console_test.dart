@@ -1,3 +1,4 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -383,6 +384,54 @@ void main() {
       expect(find.text('Completed / Cancelled'), findsOneWidget);
       expect(find.text('1 / 1'), findsOneWidget);
       expect(find.text('₱ 170'), findsWidgets);
+    });
+
+    testWidgets('Admin Order Details Modal shows Mark Payment Paid for unpaid order and updates Firestore', (tester) async {
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final orderId = await orderRepo.placeOrder(const OrderDraft(
+        userId: 'cust_cash_1',
+        userName: 'Pedro Penduko',
+        userEmail: 'pedro@example.com',
+        items: [
+          OrderItem(
+            itemId: 'item_spanish_latte',
+            name: 'Spanish Latte',
+            unitPrice: 170.0,
+            qty: 1,
+          ),
+        ],
+        type: OrderType.delivery,
+        address: 'IT Park Cebu',
+        payment: PaymentMethod.cash,
+        subtotal: 170.0,
+        deliveryFee: 45.0,
+      ));
+      final order = await orderRepo.getOrder(orderId);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            allUsersStreamProvider.overrideWith((_) => Stream.value(const [])),
+            singleOrderStreamProvider(orderId)
+                .overrideWith((_) => Stream.value(order)),
+          ],
+          child: MaterialApp(
+            home: Scaffold(body: OrderDetailsModal(order: order)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final markPaidBtn = find.text('Mark Payment Paid');
+      expect(markPaidBtn, findsOneWidget);
+      await tester.ensureVisible(markPaidBtn);
+      await tester.tap(markPaidBtn);
+      await tester.pumpAndSettle();
+
+      final updated = await orderRepo.getOrder(orderId);
+      expect(updated.paymentStatus, PaymentStatus.paid);
     });
   });
 }

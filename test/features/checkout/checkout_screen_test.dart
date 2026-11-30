@@ -3,6 +3,7 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:orderacoffee/backend/models/cart_line.dart';
 import 'package:orderacoffee/backend/models/menu_item.dart';
@@ -12,6 +13,7 @@ import 'package:orderacoffee/backend/repositories/auth_repository.dart';
 import 'package:orderacoffee/backend/repositories/loyalty_repository.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/repositories/user_repository.dart';
+import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/cart/cart_provider.dart';
@@ -60,15 +62,16 @@ void main() {
         ),
       );
 
-      // Verify header and default order type (Pickup)
+      // Verify header and top-level segmented toggle (Pickup / Delivery)
       expect(find.text('Checkout'), findsOneWidget);
       expect(find.text('Pickup'), findsOneWidget);
-      expect(find.text('Dine-in'), findsOneWidget);
+      expect(find.text('To-Go'), findsOneWidget);
+      expect(find.text('Dine-In'), findsOneWidget);
       expect(find.text('Delivery'), findsOneWidget);
       expect(find.byType(Scaffold), findsOneWidget);
     });
 
-    testWidgets('tapping Dine-in renders Dine-in Service card without table input field', (tester) async {
+    testWidgets('tapping Dine-In inside Pickup renders table dropdown and serveware selector without table text input', (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -77,13 +80,12 @@ void main() {
         ),
       );
 
-      // Tap 'Dine-in'
-      await tester.tap(find.text('Dine-in'));
+      await tester.tap(find.text('Dine-In'));
       await tester.pumpAndSettle();
 
-      // Check Dine-in info card is rendered without table number TextField
-      expect(find.text('Dine-in Service'), findsOneWidget);
-      expect(find.textContaining('Grab any comfortable seat'), findsOneWidget);
+      expect(find.byType(DropdownButton<String>), findsOneWidget);
+      expect(find.text('Open Seating • Available'), findsOneWidget);
+      expect(find.text('For Here (Mug / Glass)'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
     });
 
@@ -290,14 +292,83 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
 
-      final payLaterBtn = find.text('Pay Later / Track Order (Pending)');
-      if (payLaterBtn.evaluate().isNotEmpty) {
-        await tester.tap(payLaterBtn);
-        await tester.pumpAndSettle();
-      }
+      final authBtn = find.text('Authorize Payment Now');
+      expect(authBtn, findsOneWidget);
+      expect(find.text('Pay Later / Track Order (Pending)'), findsNothing);
+      await tester.tap(authBtn);
+      await tester.pumpAndSettle();
 
       expect(orderRepo.callCount, 1);
+      expect(container.read(cartProvider).lines, isEmpty);
       expect(find.text('Order Tracking Screen'), findsOneWidget);
+    });
+
+    testWidgets(
+        'cancelling Stripe payment cancels unpaid order, keeps cart, and stays on Checkout',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final cartNotifier = CartNotifier();
+      cartNotifier.addLine(
+        const MenuItem(
+          id: 'espresso',
+          name: 'Espresso',
+          category: 'Hot Coffee',
+          description: 'Single shot',
+          basePrice: 110.0,
+        ),
+        const CartCustomizations(),
+        1,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          cartProvider.overrideWith((ref) => cartNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final router = GoRouter(
+        initialLocation: '/checkout',
+        routes: [
+          GoRoute(path: '/checkout', builder: (_, __) => const CheckoutScreen()),
+          GoRoute(
+            path: '/order/:id',
+            builder: (_, __) =>
+                const Scaffold(body: Text('Order Tracking Screen')),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Place order'));
+      await tester.pumpAndSettle();
+
+      final cancelBtn = find.text('Cancel Payment & Return to Checkout');
+      expect(cancelBtn, findsOneWidget);
+      await tester.tap(cancelBtn);
+      await tester.pumpAndSettle();
+
+      expect(container.read(cartProvider).lines.length, 1);
+      expect(find.text('Checkout'), findsOneWidget);
+      expect(find.text('Order Tracking Screen'), findsNothing);
+      final ordersSnap = await fakeFs.collection('orders').get();
+      expect(ordersSnap.docs, isEmpty);
     });
 
     testWidgets('Pickup disables Cash and defaults to Card (Stripe)', (tester) async {
@@ -318,29 +389,77 @@ void main() {
         ),
       );
       expect(cashChip.onSelected, isNull);
-
       expect(find.text('Card (Stripe)'), findsWidgets);
     });
 
-    testWidgets('Dine-in renders space-saving table dropdown instead of individual table chips', (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: CheckoutScreen(),
-          ),
-        ),
+    testWidgets('Delivery prompts with Location Settings shortcut when GPS service is off and still allows manual entry', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final gpsOffService = LocationService(
+        isLocationServiceEnabledFn: () async => false,
       );
 
-      await tester.tap(find.text('Dine-in'));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            locationServiceProvider.overrideWithValue(gpsOffService),
+          ],
+          child: const MaterialApp(home: CheckoutScreen()),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      expect(find.byType(DropdownButton<String>), findsOneWidget);
-      expect(find.text('Open Seating • Available'), findsOneWidget);
-      expect(find.text('Table 1'), findsNothing);
-      expect(find.text('Table 2'), findsNothing);
+      await tester.tap(find.text('Delivery'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Device Location Is Off'), findsOneWidget);
+      expect(find.text('Location Settings'), findsOneWidget);
+      await tester.tap(find.text('Enter Manually'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Device Location Is Off'), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
     });
 
-    testWidgets('Delivery Call upon arrival pops up customer info card with extra backup phone field', (tester) async {
+    testWidgets('Delivery prompts with App Settings shortcut when permission is denied', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final deniedService = LocationService(
+        isLocationServiceEnabledFn: () async => true,
+        checkPermissionFn: () async => LocationPermission.denied,
+        requestPermissionFn: () async => LocationPermission.denied,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            locationServiceProvider.overrideWithValue(deniedService),
+          ],
+          child: const MaterialApp(home: CheckoutScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Delivery'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Location Permission Needed'), findsOneWidget);
+      expect(find.text('App Settings'), findsOneWidget);
+      await tester.tap(find.text('Enter Manually'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Delivery Call upon arrival shows synced read-only primary phone and validates optional backup field', (tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -401,10 +520,34 @@ void main() {
 
       expect(find.text('Customer Information'), findsOneWidget);
       expect(find.text('Name: Juan Cebu'), findsOneWidget);
+      expect(find.byKey(const Key('call_upon_arrival_primary_phone')),
+          findsOneWidget);
+      expect(find.text('+63 917 555 1234'), findsOneWidget);
       expect(
-        find.text('Extra / Backup Number (If Unreachable)'),
+        find.text('Extra / Backup Number (Optional)'),
         findsOneWidget,
       );
+      // Only 1 editable field inside dialog (optional backup PhilippinePhoneField)
+      final dialogBackupField = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      expect(dialogBackupField, findsOneWidget);
+
+      // Invalid partial phone should block Confirm
+      await tester.enterText(dialogBackupField, '91712');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a valid 10-digit number starting with 9'),
+        findsOneWidget,
+      );
+
+      // Valid optional backup mobile saves cleanly
+      await tester.enterText(dialogBackupField, '9181234567');
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Backup Phone: +63 918 123 4567'), findsOneWidget);
     });
   });
 }

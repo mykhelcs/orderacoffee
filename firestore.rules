@@ -106,7 +106,8 @@ service cloud.firestore {
         (!('driverId' in resource.data) || resource.data.driverId == null || resource.data.driverId == request.auth.uid) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'driverId', 'driverName', 'driverPhone', 'driverStatus',
-          'riderLat', 'riderLng', 'status', 'paymentStatus', 'updatedAt'
+          'riderLat', 'riderLng', 'status', 'paymentStatus',
+          'receiptSentTo', 'receiptSentAt', 'receiptEmailStatus', 'updatedAt'
         ]) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) ||
           (resource.data.status == 'ready' && request.resource.data.status == 'completed')) &&
@@ -116,10 +117,18 @@ service cloud.firestore {
         isSignedIn() &&
         resource.data.userId == request.auth.uid &&
         (
-          // Customer cancelling an order while still 'received' (strictly status + updatedAt only)
+          // Customer cancelling an order while still 'received'
           (resource.data.status == 'received' &&
            request.resource.data.status == 'cancelled' &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'tableReleased', 'updatedAt'])) ||
+          // Customer recording verified receipt email delivery metadata
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'userEmail',
+            'receiptSentTo',
+            'receiptSentAt',
+            'receiptEmailStatus',
+            'updatedAt'
+          ])) ||
           // Customer updating Stripe or legacy PayMongo online payment status (blocked for cash/counter)
           (resource.data.payment in ['stripe', 'gcash', 'maya', 'card'] &&
            resource.data.paymentStatus in ['unpaid', 'pending', 'failed'] &&
@@ -137,7 +146,12 @@ service cloud.firestore {
            ]))
         )
       );
-      allow delete: if isStaffOrAdmin();
+      allow delete: if isStaffOrAdmin() || (
+        isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.status == 'received' &&
+        resource.data.paymentStatus != 'paid'
+      );
 
       // Order ratings subcollection: order owner submits 1-5 star rating; staff/admin can read
       match /ratings/{ratingId} {
@@ -151,7 +165,12 @@ service cloud.firestore {
           request.resource.data.userId == request.auth.uid &&
           request.resource.data.rating >= 1 &&
           request.resource.data.rating <= 5;
-        allow delete: if isStaffOrAdmin();
+        allow delete: if isStaffOrAdmin() || (
+        isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.status == 'received' &&
+        resource.data.paymentStatus != 'paid'
+      );
       }
     }
 

@@ -44,9 +44,29 @@ class DriverNotifier {
         );
   }
 
+  /// Extracts the primary contact phone number from `Call upon arrival` notes.
+  static String? extractCustomerPhone(Order order) {
+    final note = order.note ?? '';
+    final match = RegExp(r'Phone:\s*([+\d][\d\s\-]{6,})').firstMatch(note);
+    if (match != null) {
+      return match.group(1)!.replaceAll(RegExp(r'[\s\-]'), '');
+    }
+    return null;
+  }
+
+  /// Extracts the optional backup mobile number from `Call upon arrival` notes.
+  static String? extractBackupPhone(Order order) {
+    final note = order.note ?? '';
+    final match = RegExp(r'Backup:\s*([+\d][\d\s\-]{6,})').firstMatch(note);
+    if (match != null) {
+      return match.group(1)!.replaceAll(RegExp(r'[\s\-]'), '');
+    }
+    return null;
+  }
+
   Future<void> completeDelivery(String orderId) async {
     await _ref
-        .read(orderRepositoryProvider)
+        .read(ordersProvider.notifier)
         .advanceStatus(orderId, OrderStatus.completed);
   }
 

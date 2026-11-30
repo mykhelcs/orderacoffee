@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,6 +13,7 @@ import 'package:orderacoffee/backend/repositories/favorites_repository.dart';
 import 'package:orderacoffee/backend/repositories/loyalty_repository.dart';
 import 'package:orderacoffee/backend/repositories/notification_repository.dart';
 import 'package:orderacoffee/backend/repositories/user_repository.dart';
+import 'package:orderacoffee/backend/services/cloudinary_service.dart';
 import 'package:orderacoffee/backend/services/notification_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 
@@ -580,28 +580,25 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final bytes = await image.readAsBytes();
       String? downloadUrl;
 
-      // Try uploading to Firebase Storage if not a local preview/admin account
-      if (!currentProfile.uid.startsWith('preview-') && !currentProfile.uid.startsWith('admin-')) {
+      // Upload to Cloudinary (free tier) when configured and not a local preview account
+      if (!currentProfile.uid.startsWith('preview-') &&
+          !currentProfile.uid.startsWith('admin-')) {
         try {
-          final storageRef = FirebaseStorage.instance
-              .ref()
-              .child('profile_photos')
-              .child('${currentProfile.uid}.jpg');
-
-          final uploadTask = await storageRef.putData(
+          downloadUrl = await CloudinaryService().uploadOrFallbackDataUri(
             bytes,
-            SettableMetadata(contentType: 'image/jpeg'),
+            filename: 'avatar_${currentProfile.uid}.jpg',
+            subfolder: 'profile_photos',
           );
-          downloadUrl = await uploadTask.ref.getDownloadURL();
-        } catch (storageErr) {
-          debugPrint('[Profile Photo] Firebase Storage upload failed: $storageErr. Falling back to Data URI.');
+        } catch (uploadErr) {
+          debugPrint(
+            '[Profile Photo] Cloud/inline upload notice: $uploadErr. Checking fallback.',
+          );
         }
       }
 
-      // If Firebase Storage failed, is 404, or account is preview/offline,
-      // encode as a compact Data URI so the image persists across sessions and syncs to Firestore
+      // If upload returned empty or account is preview/offline, encode compact Data URI or local path
       if (downloadUrl == null || downloadUrl.isEmpty) {
-        if (bytes.lengthInBytes <= 500 * 1024) {
+        if (bytes.lengthInBytes <= CloudinaryService.maxInlineDataUriBytes) {
           downloadUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
         } else {
           downloadUrl = image.path;

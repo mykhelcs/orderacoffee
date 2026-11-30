@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,12 +14,9 @@ import 'menu_repository.dart';
 class OrderRepository {
   OrderRepository({
     FirebaseFirestore? firestore,
-    FirebaseFunctions? functions,
-  })  : _firestore = firestore,
-        _functions = functions;
+  }) : _firestore = firestore;
 
   final FirebaseFirestore? _firestore;
-  final FirebaseFunctions? _functions;
 
   // In-memory & SharedPreferences-backed fallback order store for resilient
   // offline / preview / Google-fallback execution.
@@ -273,15 +269,6 @@ class OrderRepository {
     }
   }
 
-  FirebaseFunctions? get functions {
-    if (_functions != null) return _functions;
-    try {
-      return FirebaseFunctions.instance;
-    } catch (_) {
-      return null;
-    }
-  }
-
   CollectionReference<Map<String, dynamic>>? get _ordersCol {
     final fs = firestore;
     if (fs == null) return null;
@@ -314,28 +301,14 @@ class OrderRepository {
   }
 
   int _compareNewestFirst(Order a, Order b) {
-    final aTime = a.updatedAt ?? a.createdAt ?? DateTime(0);
-    final bTime = b.updatedAt ?? b.createdAt ?? DateTime(0);
+    final aTime = a.createdAt ?? a.updatedAt ?? DateTime(0);
+    final bTime = b.createdAt ?? b.updatedAt ?? DateTime(0);
     return bTime.compareTo(aTime);
   }
 
   /// O1: Place order with automatic local fallback
   Future<String> placeOrder(OrderDraft draft, {String? orderId}) async {
     draft.validate();
-
-    final fn = functions;
-    if (fn != null) {
-      try {
-        final callable = fn.httpsCallable('placeOrder');
-        final res = await callable.call<Map<String, dynamic>>(draft.toMap());
-        final fnOrderId = res.data['orderId'] as String?;
-        if (fnOrderId != null && fnOrderId.isNotEmpty) {
-          return fnOrderId;
-        }
-      } catch (_) {
-        // Fall through to direct Firestore
-      }
-    }
 
     final selectedBranch = (draft.branchId != null && draft.branchId!.isNotEmpty)
         ? LocationService.findBranch(draft.branchId!)
@@ -498,6 +471,54 @@ class OrderRepository {
               ? Timestamp.fromDate(paidAt)
               : FieldValue.serverTimestamp(),
         if (hasCleanEmail) 'userEmail': cleanEmail,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      // Local fallback already updated
+    }
+  }
+
+  /// Persists verified digital receipt email delivery metadata.
+  Future<void> updateReceiptEmailStatus(
+    String id, {
+    String? receiptSentTo,
+    DateTime? receiptSentAt,
+    required String receiptEmailStatus,
+  }) async {
+    await _ensureFallbackLoaded();
+    final cleanEmail = receiptSentTo?.trim();
+    final hasCleanEmail = cleanEmail != null && cleanEmail.isNotEmpty;
+    final resolvedSentAt = receiptEmailStatus == 'sent'
+        ? (receiptSentAt ?? DateTime.now())
+        : null;
+
+    final local = _fallbackOrders[id];
+    if (local != null) {
+      _fallbackOrders[id] = local.copyWith(
+        userEmail: hasCleanEmail ? cleanEmail : local.userEmail,
+        receiptSentTo: hasCleanEmail ? cleanEmail : local.receiptSentTo,
+        receiptSentAt: resolvedSentAt ?? local.receiptSentAt,
+        receiptEmailStatus: receiptEmailStatus,
+        updatedAt: DateTime.now(),
+      );
+      _unsyncedOrderIds.add(id);
+      _notifyFallback();
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
+    }
+
+    final col = _ordersCol;
+    if (col == null) return;
+    try {
+      await col.doc(id).update({
+        if (hasCleanEmail) ...{
+          'userEmail': cleanEmail,
+          'receiptSentTo': cleanEmail,
+        },
+        if (resolvedSentAt != null)
+          'receiptSentAt': Timestamp.fromDate(resolvedSentAt),
+        'receiptEmailStatus': receiptEmailStatus,
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {
@@ -925,6 +946,61 @@ class OrderRepository {
   /// Staff/Admin cancel order (allowed while 'received' or 'preparing')
   Future<void> cancelOrderAsStaff(String id) async {
     await _cancelOrderInternal(id, allowPreparing: true);
+  }
+
+  /// Removes an abandoned unpaid draft order (e.g. customer cancelled Stripe sheet)
+  /// so it does not clutter order history, and refunds any redeemed stamps.
+  Future<void> deleteUnpaidOrder(String id) async {
+    await _ensureFallbackLoaded();
+    bool hadRedeemedReward = false;
+    String orderUserId = '';
+
+    final local = _fallbackOrders[id];
+    if (local != null) {
+      if (local.paymentStatus == PaymentStatus.paid) return;
+      hadRedeemedReward =
+          local.discount > 0 || (local.rewardCode ?? '').isNotEmpty;
+      orderUserId = local.userId;
+      _fallbackOrders.remove(id);
+      _unsyncedOrderIds.remove(id);
+      _notifyFallback();
+      if (_firestore == null) {
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
+    }
+
+    final col = _ordersCol;
+    if (col != null) {
+      final docRef = col.doc(id);
+      try {
+        final doc = await docRef.get();
+        if (doc.exists) {
+          final data = doc.data() ?? {};
+          final status = OrderStatus.fromString(
+            (data['status'] as String?) ?? 'received',
+          );
+          final pStatus = PaymentStatus.fromString(
+            (data['paymentStatus'] as String?) ?? 'unpaid',
+          );
+          if (status == OrderStatus.received && pStatus != PaymentStatus.paid) {
+            final disc = (data['discount'] as num?)?.toDouble() ?? 0.0;
+            final rCode = data['rewardCode'] as String?;
+            hadRedeemedReward =
+                hadRedeemedReward || disc > 0 || (rCode != null && rCode.isNotEmpty);
+            if (orderUserId.isEmpty) {
+              orderUserId = data['userId'] as String? ?? '';
+            }
+            await docRef.delete();
+          }
+        }
+      } catch (_) {
+        // Ignore if already deleted or offline
+      }
+    }
+
+    if (orderUserId.isNotEmpty && hadRedeemedReward) {
+      await _adjustFirestoreUserStamps(orderUserId, 8);
+    }
   }
 
   /// O7: Live queue for admin/barista (live stream: received, preparing, ready)

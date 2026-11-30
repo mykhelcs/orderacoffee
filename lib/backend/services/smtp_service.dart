@@ -21,7 +21,36 @@ class SmtpService {
   final String _password;
   final String _senderEmail;
 
-  bool get _isConfigured => _username.isNotEmpty && _password.isNotEmpty;
+  bool get isConfigured => _username.isNotEmpty && _password.isNotEmpty;
+
+  String get _resolvedFromAddress =>
+      (SmtpConfig.host.contains('gmail') && _username.isNotEmpty)
+          ? _username
+          : (_senderEmail.isNotEmpty ? _senderEmail : _username);
+
+  Future<bool> _dispatchMessage(Message message, String cleanRecipient) async {
+    try {
+      final primaryServer = _resolvePrimarySmtpServer();
+      await _sendFunction(message, primaryServer);
+      debugPrint(
+          '[SMTP Success] Email dispatched to $cleanRecipient (port ${primaryServer.port})');
+      return true;
+    } catch (primaryError) {
+      debugPrint(
+          '[SMTP Notice] Primary SMTP port failed ($primaryError). Retrying via explicit SSL port 465...');
+      try {
+        final fallbackServer = _resolveFallbackSslServer();
+        await _sendFunction(message, fallbackServer);
+        debugPrint(
+            '[SMTP Success] Email dispatched to $cleanRecipient via SSL port 465');
+        return true;
+      } catch (fallbackError) {
+        debugPrint(
+            '[SMTP Error] Failed to send email to $cleanRecipient via SMTP: $fallbackError');
+        return false;
+      }
+    }
+  }
 
   SmtpServer _resolvePrimarySmtpServer() {
     if (SmtpConfig.host.contains('gmail') && _username.isNotEmpty) {
@@ -72,7 +101,7 @@ class SmtpService {
       return true;
     }
 
-    if (!_isConfigured) {
+    if (!isConfigured) {
       debugPrint(
         '[SMTP Note] SMTP credentials not configured (check your .env file or --dart-define-from-file=.env). '
         'Email to $cleanRecipient will not be dispatched over network until credentials are provided.',
@@ -80,12 +109,7 @@ class SmtpService {
       return false;
     }
 
-    // When sending through Gmail, the 'From' address must be the authenticated
-    // Gmail address to ensure SPF and DKIM alignment; otherwise destination
-    // mail servers (Gmail, Yahoo, Outlook) mark the email as spam or discard it.
-    final fromAddress = (SmtpConfig.host.contains('gmail') && _username.isNotEmpty)
-        ? _username
-        : (_senderEmail.isNotEmpty ? _senderEmail : _username);
+    final fromAddress = _resolvedFromAddress;
 
     final message = Message()
       ..from = Address(fromAddress, SmtpConfig.senderName)
@@ -119,22 +143,37 @@ class SmtpService {
         </div>
       ''';
 
-    try {
-      final primaryServer = _resolvePrimarySmtpServer();
-      await _sendFunction(message, primaryServer);
-      debugPrint('[SMTP Success] Verification email dispatched to $cleanRecipient (port ${primaryServer.port})');
-      return true;
-    } catch (primaryError) {
-      debugPrint('[SMTP Notice] Primary SMTP port failed ($primaryError). Retrying via explicit SSL port 465...');
-      try {
-        final fallbackServer = _resolveFallbackSslServer();
-        await _sendFunction(message, fallbackServer);
-        debugPrint('[SMTP Success] Verification email dispatched to $cleanRecipient via SSL port 465');
-        return true;
-      } catch (fallbackError) {
-        debugPrint('[SMTP Error] Failed to send email to $cleanRecipient via SMTP: $fallbackError');
-        return false;
-      }
+    return _dispatchMessage(message, cleanRecipient);
+  }
+
+  /// Sends a digital order receipt to [recipientEmail] via free Gmail/SMTP.
+  Future<bool> sendReceiptEmail({
+    required String recipientEmail,
+    required String subject,
+    required String plainTextBody,
+    required String htmlBody,
+  }) async {
+    final cleanRecipient = recipientEmail.trim();
+    if (cleanRecipient.isEmpty || !cleanRecipient.contains('@')) {
+      return false;
     }
+
+    if (kIsWeb || !isConfigured) {
+      return false;
+    }
+
+    final message = Message()
+      ..from = Address(_resolvedFromAddress, SmtpConfig.senderName)
+      ..recipients.add(cleanRecipient)
+      ..subject = subject
+      ..text = plainTextBody
+      ..html = htmlBody;
+
+    if (SmtpConfig.replyToEmail.isNotEmpty) {
+      message.headers['Reply-To'] =
+          const Address(SmtpConfig.replyToEmail, SmtpConfig.senderName);
+    }
+
+    return _dispatchMessage(message, cleanRecipient);
   }
 }

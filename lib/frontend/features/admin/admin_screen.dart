@@ -192,17 +192,21 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                   );
                                   if (xfile != null) {
                                     final bytes = await xfile.readAsBytes();
-                                    final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-                                    setDialogState(() {
-                                      imgCtrl.text = dataUrl;
-                                    });
+                                    final id = existing?.id ?? 'item_${DateTime.now().millisecondsSinceEpoch}';
                                     try {
-                                      final id = existing?.id ?? 'item_${DateTime.now().millisecondsSinceEpoch}';
                                       final url = await ref.read(menuRepositoryProvider).uploadPhoto(id, bytes);
-                                      setDialogState(() {
-                                        imgCtrl.text = url;
-                                      });
-                                    } catch (_) {}
+                                      if (ctx.mounted) {
+                                        setDialogState(() {
+                                          imgCtrl.text = url;
+                                        });
+                                      }
+                                    } catch (e) {
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('$e')),
+                                        );
+                                      }
+                                    }
                                   }
                                 },
                               ),
@@ -711,6 +715,31 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       order: order,
                       isStaffView: true,
                       onTap: () => OrderDetailsModal.show(context, order),
+                      onMarkPaid: (order.paymentStatus != PaymentStatus.paid &&
+                              order.status != OrderStatus.cancelled)
+                          ? () async {
+                              try {
+                                await ref
+                                    .read(adminProvider)
+                                    .markOrderPaid(order.id);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Order ${order.shortCode} marked PAID',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('$e')),
+                                  );
+                                }
+                              }
+                            }
+                          : null,
                       onAdvance: nextStatus != null
                           ? () async {
                               try {

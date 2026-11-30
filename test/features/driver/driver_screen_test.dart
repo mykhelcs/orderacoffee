@@ -10,6 +10,7 @@ import 'package:orderacoffee/backend/repositories/auth_repository.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/repositories/user_repository.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
+import 'package:orderacoffee/frontend/features/driver/driver_provider.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 
@@ -30,6 +31,7 @@ void main() {
       role: 'driver',
       vehicleType: 'motorcycle',
       vehicleNumber: 'XYZ-7890',
+      isAvailable: true,
       averageRating: 4.8,
     );
 
@@ -194,6 +196,54 @@ void main() {
       final driverDoc = await fakeFs.collection('users').doc(testDriver.uid).get();
       expect(driverDoc.data()?['isAvailable'], isFalse);
       expect(find.text('Offline'), findsOneWidget);
+    });
+
+    test('DriverNotifier.extractCustomerPhone parses Call Upon Arrival numbers from order note', () {
+      const orderWithNote = Order(
+        id: 'ORD-CALL-1',
+        userId: 'u1',
+        userName: 'Ana',
+        items: [],
+        total: 150.0,
+        type: OrderType.delivery,
+        payment: PaymentMethod.cash,
+        status: OrderStatus.ready,
+        note:
+            'Meet at lobby • Call upon arrival (Phone: +63 917 555 1234, Backup: +63 918 222 3333)',
+      );
+      expect(
+        DriverNotifier.extractCustomerPhone(orderWithNote),
+        '+639175551234',
+      );
+      expect(
+        DriverNotifier.extractBackupPhone(orderWithNote),
+        '+639182223333',
+      );
+    });
+
+    testWidgets('DriverScreen initializes toggle as Offline when profile.isAvailable is false', (tester) async {
+      const offlineDriver = UserProfile(
+        uid: 'driver_off_1',
+        name: 'Rider Off',
+        email: 'off@cafego.ph',
+        phone: '+63 917 123 4567',
+        role: 'driver',
+        isAvailable: false,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((ref) => FakeAuthNotifier(offlineDriver)),
+            allOrdersStreamProvider.overrideWith((ref) => Stream.value(const [])),
+          ],
+          child: const MaterialApp(home: DriverScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('You are Currently Offline'), findsOneWidget);
     });
   });
 }
