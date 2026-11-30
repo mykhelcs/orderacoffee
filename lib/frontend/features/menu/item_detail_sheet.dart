@@ -52,10 +52,15 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
   late int _qty;
   late TextEditingController _noteController;
   late bool _isFavorite;
+  late ScrollController _scrollController;
 
   @override
   void initState() {
     super.initState();
+    _scrollController = ScrollController();
+    _scrollController.addListener(() {
+      setState(() {}); // Rebuild on scroll to trigger opacity animation
+    });
     final edit = widget.editLine;
 
     // Initialize Size
@@ -119,6 +124,7 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
   @override
   void dispose() {
     _noteController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -363,14 +369,14 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
           ];
 
     return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+      borderRadius: BorderRadius.zero,
       child: Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.94,
         ),
         decoration: BoxDecoration(
           color: bgCanvas,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+          borderRadius: BorderRadius.zero,
         ),
         child: Column(
           children: [
@@ -380,6 +386,7 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                 children: [
                   ListView(
                     padding: EdgeInsets.zero,
+                    controller: _scrollController,
                     children: [
                       // Full-Bleed Hero Coffee Visual
                       SizedBox(
@@ -851,56 +858,60 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                     ],
                   ),
 
-                  // Floating Frosted Top Header Row
+                  // Floating Frosted Top Header Row (fades on scroll)
                   Positioned(
                     top: 12,
                     left: 14,
                     right: 14,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildFrostedCircleButton(
-                          icon: Icons.arrow_back_rounded,
-                          iconColor: Colors.white,
-                          onPressed: () => Navigator.pop(context),
-                        ),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.28),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.32),
+                    child: AnimatedOpacity(
+                      opacity: _scrollController.offset < 100 ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 300),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _buildFrostedCircleButton(
+                            icon: Icons.arrow_back_rounded,
+                            iconColor: Colors.white,
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 7,
                                 ),
-                              ),
-                              child: Text(
-                                'Customize',
-                                style: GoogleFonts.figtree(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.32),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Customize',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        _buildFrostedCircleButton(
-                          icon: _isFavorite
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          iconColor: _isFavorite
-                              ? const Color(0xFFFF6B6B)
-                              : Colors.white,
-                          onPressed: _handleToggleFavorite,
-                        ),
-                      ],
+                          _buildFrostedCircleButton(
+                            icon: _isFavorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            iconColor: _isFavorite
+                                ? const Color(0xFFFF6B6B)
+                                : Colors.white,
+                            onPressed: _handleToggleFavorite,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
