@@ -363,14 +363,14 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
           ];
 
     return ClipRRect(
-      borderRadius: BorderRadius.zero,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
       child: Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.94,
         ),
         decoration: BoxDecoration(
           color: bgCanvas,
-          borderRadius: BorderRadius.zero,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         ),
         child: Column(
           children: [
@@ -381,7 +381,7 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                   ListView(
                     padding: EdgeInsets.zero,
                     children: [
-                      // Full-Bleed Hero Coffee Visual (Edge-to-edge, flat)
+                      // Full-Bleed Hero Coffee Visual
                       SizedBox(
                         height: 225,
                         width: double.infinity,
@@ -485,78 +485,82 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                         ),
                       ),
 
-                      // Flat White Details Card (no rounded top, no negative margin)
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.zero,
-                          border: Border(
-                            top: BorderSide(
-                              color: Colors.white.withValues(
-                                alpha: isDark ? 0.10 : 0.85,
-                              ),
-                              width: 1.2,
+                      // Overlapping Glossy Rounded Card
+                      Transform.translate(
+                        offset: const Offset(0, -24),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(32),
                             ),
+                            border: Border(
+                              top: BorderSide(
+                                color: Colors.white.withValues(
+                                  alpha: isDark ? 0.10 : 0.85,
+                                ),
+                                width: 1.2,
+                              ),
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.35 : 0.08,
+                                ),
+                                blurRadius: 18,
+                                offset: const Offset(0, -6),
+                              ),
+                            ],
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.35 : 0.08,
-                              ),
-                              blurRadius: 18,
-                              offset: const Offset(0, -6),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Drink Name & Price Row
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    widget.item.name,
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      color: inkCol,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Drink Name & Price Row
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      widget.item.name,
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800,
+                                        color: inkCol,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 12),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: inactivePillBg,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    peso(widget.item.basePrice),
-                                    style: GoogleFonts.figtree(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      color: inkCol,
+                                  const SizedBox(width: 12),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: inactivePillBg,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      peso(widget.item.basePrice),
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: inkCol,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            // Description
-                            Text(
-                              widget.item.description,
-                              style: GoogleFonts.figtree(
-                                fontSize: 13,
-                                color: muteCol,
-                                height: 1.35,
+                                ],
                               ),
-                            ),
+                              const SizedBox(height: 6),
+                              // Description
+                              Text(
+                                widget.item.description,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 13,
+                                  color: muteCol,
+                                  height: 1.35,
+                                ),
+                              ),
 
                               if (_isDrink) ...[
                                 // ── SIZE SECTION ──────────────────────────────
@@ -843,6 +847,9 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                     ],
                   ),
                 ),
+                      ),
+                    ],
+                  ),
 
                   // Floating Frosted Top Header Row
                   Positioned(

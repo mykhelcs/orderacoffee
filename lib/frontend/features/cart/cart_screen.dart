@@ -69,39 +69,35 @@ class CartScreen extends ConsumerWidget {
       );
     }
 
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       children: [
-        // Scrollable cart items
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Your cart',
-                    style: GoogleFonts.playfairDisplay(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: inkCol,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => ref.read(cartProvider.notifier).clear(),
-                    child: Text(
-                      'Clear all',
-                      style: GoogleFonts.figtree(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: muteCol,
-                      ),
-                    ),
-                  ),
-                ],
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Your cart',
+              style: GoogleFonts.playfairDisplay(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: inkCol,
               ),
-              const SizedBox(height: 12),
-              ...cart.lines.map((line) {
+            ),
+            TextButton(
+              onPressed: () => ref.read(cartProvider.notifier).clear(),
+              child: Text(
+                'Clear all',
+                style: GoogleFonts.figtree(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: muteCol,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...cart.lines.map((line) {
           final summary = _formatCustomizationSummary(line.customizations);
 
           return Container(
@@ -121,7 +117,7 @@ class CartScreen extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        line.name,
+                        '${line.qty}x ${line.name}',
                         style: GoogleFonts.playfairDisplay(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
@@ -264,19 +260,13 @@ class CartScreen extends ConsumerWidget {
             ),
           ],
         ),
+        const SizedBox(height: 18),
+        BrandButton(
+          label: 'Go to checkout',
+          trailing: peso(cart.total),
+          onPressed: () => context.go('/checkout'),
+        ),
         const SizedBox(height: 20),
-            ],
-          ),
-        ),
-        // Fixed button at bottom, above navigation
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          child: BrandButton(
-            label: 'Go to checkout',
-            trailing: peso(cart.total),
-            onPressed: () => context.go('/checkout'),
-          ),
-        ),
       ],
     );
   }
