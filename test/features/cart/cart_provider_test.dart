@@ -1,5 +1,7 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:orderacoffee/backend/models/cart_line.dart';
 import 'package:orderacoffee/backend/models/menu_item.dart';
 import 'package:orderacoffee/frontend/features/cart/cart_provider.dart';
@@ -131,6 +133,81 @@ void main() {
       notifier.clear();
       expect(container.read(cartProvider).lines, isEmpty);
       expect(container.read(cartProvider).total, 0.0);
+    });
+
+    test('per-user cart isolation clears cart on user switch and ignores legacy global key', () async {
+      SharedPreferences.setMockInitialValues({
+        'coughfee_cart_lines': '[{"id":"legacy","itemId":"latte","name":"Legacy Item","basePrice":100,"customizations":{},"qty":3,"note":""}]',
+      });
+      final fakeFs = FakeFirebaseFirestore();
+      await fakeFs.collection('users').doc('user-a').set({'email': 'a@cafego.ph'});
+      await fakeFs.collection('users').doc('user-b').set({'email': 'b@cafego.ph'});
+
+      final scopedContainer = ProviderContainer(
+        overrides: [
+          cartProvider.overrideWith(
+            (ref) => CartNotifier(userId: 'user-a', firestore: fakeFs),
+          ),
+        ],
+      );
+      addTearDown(scopedContainer.dispose);
+
+      final cart = scopedContainer.read(cartProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      // Legacy global cart key must not leak into user-a
+      expect(scopedContainer.read(cartProvider).lines, isEmpty);
+
+      cart.addLine(testItemLatte, const CartCustomizations(), 2);
+      await Future<void>.delayed(Duration.zero);
+      expect(scopedContainer.read(cartProvider).itemCount, 2);
+
+      // Switching to newly created user-b must immediately clear cart to 0 items
+      await cart.setUser('user-b');
+      expect(scopedContainer.read(cartProvider).lines, isEmpty);
+      expect(scopedContainer.read(cartProvider).itemCount, 0);
+
+      // Switching back to user-a restores user-a's saved cart lines
+      await cart.setUser('user-a');
+      expect(scopedContainer.read(cartProvider).itemCount, 2);
+      expect(scopedContainer.read(cartProvider).lines.first.itemId, 'spanish-latte');
+
+      // Signing out clears in-memory cart
+      await cart.setUser(null);
+      expect(scopedContainer.read(cartProvider).lines, isEmpty);
+    });
+
+    test('restores per-user cart lines from Firestore when local cache is empty', () async {
+      SharedPreferences.setMockInitialValues({});
+      final fakeFs = FakeFirebaseFirestore();
+      await fakeFs.collection('users').doc('user-cloud').set({
+        'email': 'cloud@cafego.ph',
+        'cartLines': [
+          {
+            'id': 'line-1',
+            'itemId': 'americano',
+            'name': 'Americano',
+            'basePrice': 110.0,
+            'customizations': <String, dynamic>{},
+            'qty': 3,
+            'note': 'Hot',
+          },
+        ],
+      });
+
+      final scopedContainer = ProviderContainer(
+        overrides: [
+          cartProvider.overrideWith(
+            (ref) => CartNotifier(userId: 'user-cloud', firestore: fakeFs),
+          ),
+        ],
+      );
+      addTearDown(scopedContainer.dispose);
+
+      scopedContainer.read(cartProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(scopedContainer.read(cartProvider).itemCount, 3);
+      expect(scopedContainer.read(cartProvider).lines.first.name, 'Americano');
     });
   });
 }

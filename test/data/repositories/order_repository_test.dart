@@ -387,5 +387,20 @@ void main() {
       final order = await repository.getOrder(orderId);
       expect(order.driverId, 'driver-1');
     });
+
+    test('watchMyActiveOrders, watchHistory, and getOrderHistory return empty for empty uid and isolate users', () async {
+      await repository.placeOrder(const OrderDraft(
+        userId: 'user_isolated_a',
+        userName: 'Alice',
+        items: [OrderItem(itemId: '1', name: 'Latte', qty: 1, unitPrice: 140.0)],
+        type: OrderType.pickup,
+      ));
+
+      expect(await repository.watchMyActiveOrders('').first, isEmpty);
+      expect(await repository.watchHistory('').first, isEmpty);
+      expect(await repository.getOrderHistory(''), isEmpty);
+      expect(await repository.watchMyActiveOrders('user_isolated_b').first, isEmpty);
+      expect(await repository.getOrderHistory('user_isolated_b'), isEmpty);
+    });
   });
 }

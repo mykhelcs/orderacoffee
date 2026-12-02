@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -581,7 +582,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
     final authState = ref.read(authProvider);
     final user = authState.profile;
-    final userId = user?.uid ?? '';
+    var resolvedUserId = user?.uid.trim() ?? '';
+    if (resolvedUserId.isEmpty) {
+      try {
+        resolvedUserId = FirebaseAuth.instance.currentUser?.uid.trim() ?? '';
+      } catch (_) {}
+    }
+    final userId = resolvedUserId;
     final userName = user?.name ?? 'Customer';
     final typedEmail = _receiptEmail.trim();
     final userEmail = typedEmail.isNotEmpty ? typedEmail : (user?.email ?? '');

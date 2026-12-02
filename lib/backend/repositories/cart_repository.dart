@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
@@ -7,19 +8,49 @@ import '../models/cart_line.dart';
 import '../models/menu_item.dart';
 
 class CartRepository {
-  CartRepository({SharedPreferences? prefs, Uuid? uuid})
-      : _prefs = prefs,
-        _uuid = uuid ?? const Uuid() {
+  CartRepository({
+    SharedPreferences? prefs,
+    Uuid? uuid,
+    String? userId,
+    FirebaseFirestore? firestore,
+  })  : _prefs = prefs,
+        _uuid = uuid ?? const Uuid(),
+        _userId = _normalizeUserId(userId),
+        _firestore = firestore {
     _initCart();
   }
 
-  static const String _storageKey = 'coughfee_cart_lines';
+  static const String _legacyStorageKey = 'coughfee_cart_lines';
+  static const String _scopedKeyPrefix = 'coughfee_cart_lines_';
 
   SharedPreferences? _prefs;
   final Uuid _uuid;
+  final FirebaseFirestore? _firestore;
+  String? _userId;
 
   final List<CartLine> _lines = [];
   final _cartStreamController = StreamController<List<CartLine>>.broadcast();
+
+  static String? _normalizeUserId(String? userId) {
+    final clean = userId?.trim();
+    if (clean == null || clean.isEmpty) return null;
+    return clean;
+  }
+
+  String? get userId => _userId;
+
+  String get _storageKey => _userId != null
+      ? '$_scopedKeyPrefix$_userId'
+      : _legacyStorageKey;
+
+  FirebaseFirestore? get _resolvedFirestore {
+    if (_firestore != null) return _firestore;
+    try {
+      return FirebaseFirestore.instance;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Stream<List<CartLine>> watchCart() => _cartStreamController.stream;
 
@@ -34,29 +65,86 @@ class CartRepository {
     await _initCart();
   }
 
+  /// Switches the active cart owner and reloads only that user's cart lines.
+  Future<void> setUser(String? userId) async {
+    final nextUid = _normalizeUserId(userId);
+    if (_userId == nextUid) return;
+    _userId = nextUid;
+    _lines.clear();
+    _notify();
+    if (nextUid != null) {
+      await _initCart();
+    }
+  }
+
   Future<void> _initCart() async {
-    if (_prefs == null) return;
-    final jsonStr = _prefs!.getString(_storageKey);
-    if (jsonStr != null && jsonStr.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(jsonStr) as List<dynamic>;
-        _lines.clear();
-        for (final item in decoded) {
-          _lines.add(CartLine.fromMap(Map<String, dynamic>.from(item as Map)));
+    final activeUid = _userId;
+    var loadedFromPrefs = false;
+
+    if (_prefs != null) {
+      if (activeUid != null) {
+        await _prefs!.remove(_legacyStorageKey);
+      }
+      final jsonStr = _prefs!.getString(_storageKey);
+      if (jsonStr != null && jsonStr.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(jsonStr) as List<dynamic>;
+          _lines.clear();
+          for (final item in decoded) {
+            _lines.add(CartLine.fromMap(Map<String, dynamic>.from(item as Map)));
+          }
+          loadedFromPrefs = _lines.isNotEmpty;
+          _notify();
+        } catch (_) {
+          // Corrupted cache - reset
+          _lines.clear();
+          await _save();
         }
-        _notify();
-      } catch (_) {
-        // Corrupted cache - reset
-        _lines.clear();
-        await _save();
+      }
+    }
+
+    if (!loadedFromPrefs &&
+        activeUid != null &&
+        !activeUid.startsWith('preview-')) {
+      final fs = _resolvedFirestore;
+      if (fs != null) {
+        try {
+          final doc = await fs.collection('users').doc(activeUid).get();
+          final rawCart = doc.data()?['cartLines'];
+          if (_userId == activeUid && rawCart is List && rawCart.isNotEmpty) {
+            _lines.clear();
+            for (final item in rawCart) {
+              if (item is Map) {
+                _lines.add(CartLine.fromMap(Map<String, dynamic>.from(item)));
+              }
+            }
+            if (_prefs != null) {
+              final jsonStr =
+                  jsonEncode(_lines.map((l) => l.toMap()).toList());
+              await _prefs!.setString(_storageKey, jsonStr);
+            }
+            _notify();
+          }
+        } catch (_) {}
       }
     }
   }
 
   Future<void> _save() async {
+    final encoded = _lines.map((l) => l.toMap()).toList();
     if (_prefs != null) {
-      final jsonStr = jsonEncode(_lines.map((l) => l.toMap()).toList());
-      await _prefs!.setString(_storageKey, jsonStr);
+      await _prefs!.setString(_storageKey, jsonEncode(encoded));
+    }
+    final activeUid = _userId;
+    if (activeUid != null && !activeUid.startsWith('preview-')) {
+      final fs = _resolvedFirestore;
+      if (fs != null) {
+        try {
+          await fs.collection('users').doc(activeUid).update({
+            'cartLines': encoded,
+          });
+        } catch (_) {}
+      }
     }
     _notify();
   }

@@ -15,6 +15,7 @@ import 'package:orderacoffee/backend/repositories/notification_repository.dart';
 import 'package:orderacoffee/backend/repositories/user_repository.dart';
 import 'package:orderacoffee/backend/services/cloudinary_service.dart';
 import 'package:orderacoffee/backend/services/notification_service.dart';
+import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 
 // ─── Production Repository Providers ──────────────────────────────────────────
@@ -823,6 +824,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> signOut() async {
     final prevMethod = state.lastLoginMethod;
     await _authRepo.logOut();
+    ReceiptEmailService.clearSentHistory();
     state = AuthState(lastLoginMethod: prevMethod);
   }
 
@@ -831,6 +833,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       await _authRepo.deleteAccount();
     } catch (_) {}
+    ReceiptEmailService.clearSentHistory();
     state = AuthState(lastLoginMethod: prevMethod);
   }
 

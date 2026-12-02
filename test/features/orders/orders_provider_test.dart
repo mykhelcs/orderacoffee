@@ -233,5 +233,16 @@ void main() {
       final order = await container.read(singleOrderStreamProvider(orderId).future);
       expect(order!.status, OrderStatus.cancelled);
     });
+
+    test('resetSession clears trackingOrderId and payment session state', () {
+      final notifier = container.read(ordersProvider.notifier);
+      notifier.selectTrackingOrder('ORD-USER-A');
+      expect(container.read(ordersProvider).trackingOrderId, 'ORD-USER-A');
+
+      notifier.resetSession();
+      expect(container.read(ordersProvider).trackingOrderId, isNull);
+      expect(container.read(ordersProvider).isPlacingOrder, isFalse);
+      expect(container.read(ordersProvider).error, isNull);
+    });
   });
 }

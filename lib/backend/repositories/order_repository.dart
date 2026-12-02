@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -232,18 +233,32 @@ class OrderRepository {
     });
   }
 
+  String? get _currentAuthUid {
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Syncs any locally created orders up to Cloud Firestore.
-  Future<int> syncPendingOrdersToFirestore() async {
+  Future<int> syncPendingOrdersToFirestore({String? onlyForUserId}) async {
     await _ensureFallbackLoaded();
     final col = _ordersCol;
     if (col == null || _unsyncedOrderIds.isEmpty) return 0;
 
+    final scopedUid = onlyForUserId ?? _currentAuthUid;
     int syncedCount = 0;
     final idsToSync = List<String>.from(_unsyncedOrderIds);
 
     for (final orderId in idsToSync) {
       final order = _fallbackOrders[orderId];
       if (order == null) continue;
+      if (scopedUid != null &&
+          scopedUid.isNotEmpty &&
+          order.userId != scopedUid) {
+        continue;
+      }
 
       try {
         await col.doc(order.id).set(order.toMap(), SetOptions(merge: true));
@@ -631,11 +646,14 @@ class OrderRepository {
 
   /// O3: Customer's active orders (live stream: received, preparing, ready)
   Stream<List<Order>> watchMyActiveOrders(String uid) {
+    final cleanUid = uid.trim();
+    if (cleanUid.isEmpty) return Stream.value(const []);
+
     return Stream<List<Order>>.multi((controller) async {
       await _ensureFallbackLoaded();
       final col = _ordersCol;
       List<Order> latestFirestore = const [];
-      bool hasFirestoreEmitted = col == null || uid.isEmpty;
+      bool hasFirestoreEmitted = col == null;
       StreamSubscription<Map<String, Order>>? fallbackSub;
       StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
 
@@ -643,7 +661,7 @@ class OrderRepository {
         if (controller.isClosed) return;
         final merged = _mergeOrders(latestFirestore)
             .where((o) =>
-                (uid.isEmpty || o.userId == uid) &&
+                o.userId == cleanUid &&
                 (o.status == OrderStatus.received ||
                     o.status == OrderStatus.preparing ||
                     o.status == OrderStatus.ready))
@@ -658,9 +676,9 @@ class OrderRepository {
 
       fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
 
-      if (col != null && uid.isNotEmpty) {
+      if (col != null) {
         // Single-field query (no composite index required); filter active statuses in Dart.
-        fsSub = col.where('userId', isEqualTo: uid).snapshots().listen(
+        fsSub = col.where('userId', isEqualTo: cleanUid).snapshots().listen(
           (snap) {
             hasFirestoreEmitted = true;
             latestFirestore = snap.docs.map(Order.fromFirestore).toList();
@@ -682,11 +700,14 @@ class OrderRepository {
 
   /// O4: Customer's order history (live stream: completed, cancelled)
   Stream<List<Order>> watchHistory(String uid, {int limit = 20}) {
+    final cleanUid = uid.trim();
+    if (cleanUid.isEmpty) return Stream.value(const []);
+
     return Stream<List<Order>>.multi((controller) async {
       await _ensureFallbackLoaded();
       final col = _ordersCol;
       List<Order> latestFirestore = const [];
-      bool hasFirestoreEmitted = col == null || uid.isEmpty;
+      bool hasFirestoreEmitted = col == null;
       StreamSubscription<Map<String, Order>>? fallbackSub;
       StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
 
@@ -694,7 +715,7 @@ class OrderRepository {
         if (controller.isClosed) return;
         final merged = _mergeOrders(latestFirestore)
             .where((o) =>
-                (uid.isEmpty || o.userId == uid) &&
+                o.userId == cleanUid &&
                 (o.status == OrderStatus.completed ||
                     o.status == OrderStatus.cancelled))
             .toList()
@@ -710,9 +731,9 @@ class OrderRepository {
 
       fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
 
-      if (col != null && uid.isNotEmpty) {
+      if (col != null) {
         // Single-field query (no composite index required); filter history statuses in Dart.
-        fsSub = col.where('userId', isEqualTo: uid).snapshots().listen(
+        fsSub = col.where('userId', isEqualTo: cleanUid).snapshots().listen(
           (snap) {
             hasFirestoreEmitted = true;
             latestFirestore = snap.docs.map(Order.fromFirestore).toList();
@@ -738,11 +759,14 @@ class OrderRepository {
     int limit = 20,
     DocumentSnapshot? startAfter,
   }) async {
+    final cleanUid = uid.trim();
+    if (cleanUid.isEmpty) return const [];
+
     await _ensureFallbackLoaded();
     final col = _ordersCol;
-    if (col == null || uid.isEmpty) {
+    if (col == null) {
       final local = _fallbackOrders.values
-          .where((o) => uid.isEmpty || o.userId == uid)
+          .where((o) => o.userId == cleanUid)
           .toList()
         ..sort(_compareNewestFirst);
       return local.length > limit ? local.sublist(0, limit) : local;
@@ -750,7 +774,7 @@ class OrderRepository {
 
     try {
       Query<Map<String, dynamic>> query = col
-          .where('userId', isEqualTo: uid)
+          .where('userId', isEqualTo: cleanUid)
           .orderBy('createdAt', descending: true)
           .limit(limit);
 
@@ -761,23 +785,23 @@ class OrderRepository {
       final snapshot = await query.get();
       final list = snapshot.docs.map(Order.fromFirestore).toList();
       final merged = _mergeOrders(list)
-          .where((o) => o.userId == uid)
+          .where((o) => o.userId == cleanUid)
           .toList()
         ..sort(_compareNewestFirst);
       return merged.length > limit ? merged.sublist(0, limit) : merged;
     } catch (_) {
       // Fallback to single-field query without composite index
       try {
-        final snapshot = await col.where('userId', isEqualTo: uid).get();
+        final snapshot = await col.where('userId', isEqualTo: cleanUid).get();
         final list = snapshot.docs.map(Order.fromFirestore).toList();
         final merged = _mergeOrders(list)
-            .where((o) => o.userId == uid)
+            .where((o) => o.userId == cleanUid)
             .toList()
           ..sort(_compareNewestFirst);
         return merged.length > limit ? merged.sublist(0, limit) : merged;
       } catch (e) {
         final local = _fallbackOrders.values
-            .where((o) => o.userId == uid)
+            .where((o) => o.userId == cleanUid)
             .toList()
           ..sort(_compareNewestFirst);
         if (local.isNotEmpty) {

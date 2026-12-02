@@ -155,6 +155,11 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     state = state.copyWith(clearTrackingOrderId: true);
   }
 
+  /// Clears active tracking and payment session state on sign-out or user switch.
+  void resetSession() {
+    state = const OrdersState();
+  }
+
   Future<String> placeOrder(OrderDraft draft) async {
     state = state.copyWith(
       isPlacingOrder: true,
@@ -615,11 +620,20 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
 final ordersProvider =
     StateNotifierProvider<OrdersNotifier, OrdersState>((ref) {
-  return OrdersNotifier(
+  final notifier = OrdersNotifier(
     ref.watch(orderRepositoryProvider),
     ref.watch(paymongoServiceProvider),
     ref,
     ref.watch(receiptEmailServiceProvider),
     ref.watch(stripeServiceProvider),
   );
+  ref.listen<String?>(
+    authProvider.select((s) => s.profile?.uid),
+    (previousUid, nextUid) {
+      if (previousUid != nextUid) {
+        notifier.resetSession();
+      }
+    },
+  );
+  return notifier;
 });
