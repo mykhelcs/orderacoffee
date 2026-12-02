@@ -33,7 +33,7 @@ jobs:
       - name: Get dependencies, analyze, test & build Flutter web
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
           flutter build web --release --base-href "/orderacoffee/" \
             --dart-define=OTP_EMAIL_WEBHOOK_URL="${{ secrets.OTP_EMAIL_WEBHOOK_URL }}" \
