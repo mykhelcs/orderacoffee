@@ -105,7 +105,7 @@ class _EmailVerificationScreenState
   }
 
   Future<void> _handleResend() async {
-    if (_secondsRemaining > 0) return;
+    if (_secondsRemaining > 0 || ref.read(authProvider).isLoading) return;
     setState(() => _errorMessage = null);
 
     try {
@@ -182,7 +182,13 @@ class _EmailVerificationScreenState
     final cardCol = isDark ? AppColors.cardDark : AppColors.cardLight;
 
     final authState = ref.watch(authProvider);
-    final pendingEmail = authState.pendingEmail ?? 'your email';
+    final rawPending = authState.pendingEmail?.trim();
+    final fallbackPending = authState.pendingRegistration?['email']?.trim();
+    final pendingEmail = (rawPending != null && rawPending.isNotEmpty)
+        ? rawPending
+        : ((fallbackPending != null && fallbackPending.isNotEmpty)
+            ? fallbackPending
+            : 'your email');
 
     return Scaffold(
       body: SafeArea(
@@ -371,7 +377,16 @@ class _EmailVerificationScreenState
                           color: muteCol,
                         ),
                       ),
-                      if (_secondsRemaining > 0)
+                      if (authState.isLoading)
+                        Text(
+                          'Sending...',
+                          style: GoogleFonts.figtree(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: muteCol,
+                          ),
+                        )
+                      else if (_secondsRemaining > 0)
                         Text(
                           'Resend in ${_secondsRemaining}s',
                           style: GoogleFonts.figtree(

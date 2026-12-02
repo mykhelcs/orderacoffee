@@ -7,12 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'backend/config/firebase_options.dart';
 import 'backend/repositories/order_repository.dart';
 import 'backend/services/notification_service.dart';
+import 'backend/services/smtp_config.dart';
 import 'frontend/navigation/router.dart';
 import 'frontend/theme/theme.dart';
 import 'frontend/widgets/main_shell.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SmtpConfig.loadPlatformDefaults();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,

@@ -36,8 +36,6 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
           flutter build web --release --base-href "/orderacoffee/" \
-            --dart-define=OTP_EMAIL_WEBHOOK_URL="${{ secrets.OTP_EMAIL_WEBHOOK_URL }}" \
-            --dart-define=OTP_EMAIL_WEBHOOK_TOKEN="${{ secrets.OTP_EMAIL_WEBHOOK_TOKEN }}" \
             --dart-define=STRIPE_PUBLIC_KEY="${{ secrets.STRIPE_PUBLIC_KEY }}" \
             --dart-define=STRIPE_SECRET_KEY="${{ secrets.STRIPE_SECRET_KEY }}" \
             --dart-define=PAYMONGO_PUBLIC_KEY="${{ secrets.PAYMONGO_PUBLIC_KEY }}" \

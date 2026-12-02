@@ -1,9 +1,6 @@
-import 'dart:convert';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
@@ -228,102 +225,75 @@ void main() {
       );
     });
 
-    test('SmtpService on Web returns false when webhook URL is not configured', () async {
-      expect(SmtpConfig.webOtpWebhookUrl, isEmpty);
-      expect(SmtpConfig.isWebRelayConfigured, isFalse);
-
-      final service = SmtpService(
-        isWebOverride: true,
-        webOtpWebhookUrl: '',
-      );
-
-      final sent = await service.sendOtpEmail(
-        recipientEmail: 'webuser@coffee.com',
-        otpCode: '123456',
-      );
-      expect(sent, isFalse);
-    });
-
-    test('SmtpService on Web dispatches OTP via HTTPS webhook and handles GAS CORS content-type', () async {
-      final capturedHeaders = <Map<String, String>>[];
-      final capturedBodies = <Map<String, dynamic>>[];
-
-      final mockClient = MockClient((request) async {
-        capturedHeaders.add(request.headers);
-        capturedBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
-        return http.Response('{"ok":true}', 200);
-      });
-
-      final gasService = SmtpService(
-        isWebOverride: true,
-        httpClient: mockClient,
-        webOtpWebhookUrl: 'https://script.google.com/macros/s/test-id/exec',
-        webOtpWebhookToken: 'secret-token',
-      );
-
-      final gasSent = await gasService.sendOtpEmail(
-        recipientEmail: 'webuser@coffee.com',
-        otpCode: '654321',
-      );
-      expect(gasSent, isTrue);
-      expect(capturedHeaders.last['Content-Type'], contains('text/plain'));
-      expect(capturedBodies.last['to'], 'webuser@coffee.com');
-      expect(capturedBodies.last['otpCode'], '654321');
-      expect(capturedBodies.last['token'], 'secret-token');
-      expect(capturedBodies.last['html'], contains('654321'));
-
-      final genericService = SmtpService(
-        isWebOverride: true,
-        httpClient: mockClient,
-        webOtpWebhookUrl: 'https://relay.example.com/otp',
-      );
-      final genericSent = await genericService.sendOtpEmail(
-        recipientEmail: 'other@coffee.com',
-        otpCode: '112233',
-      );
-      expect(genericSent, isTrue);
-      expect(capturedHeaders.last['Content-Type'], contains('application/json'));
-    });
-
-    test('SmtpService on Web returns false on HTTP error or {ok: false} payload', () async {
-      final errorClient = MockClient((_) async => http.Response('Server Error', 500));
-      final errorService = SmtpService(
-        isWebOverride: true,
-        httpClient: errorClient,
-        webOtpWebhookUrl: 'https://relay.example.com/otp',
+    test('SmtpService omits placeholder noreply@cafego.ph Reply-To on Gmail and keeps custom Reply-To', () async {
+      Message? gmailCaptured;
+      final gmailService = SmtpService(
+        username: 'sender@gmail.com',
+        password: 'app-password',
+        replyToEmail: 'noreply@cafego.ph',
+        sendFunction: (Message msg, SmtpServer server) async {
+          gmailCaptured = msg;
+          return SendReport(msg, DateTime.now(), DateTime.now(), DateTime.now());
+        },
       );
       expect(
-        await errorService.sendOtpEmail(recipientEmail: 'a@b.com', otpCode: '123456'),
-        isFalse,
+        await gmailService.sendOtpEmail(recipientEmail: 'cust@gmail.com', otpCode: '123456'),
+        isTrue,
       );
+      expect(gmailCaptured?.headers.containsKey('Reply-To'), isFalse);
 
-      final rejectedClient = MockClient(
-        (_) async => http.Response('{"ok":false,"error":"Unauthorized"}', 200),
-      );
-      final rejectedService = SmtpService(
-        isWebOverride: true,
-        httpClient: rejectedClient,
-        webOtpWebhookUrl: 'https://script.google.com/macros/s/test-id/exec',
+      Message? customCaptured;
+      final customService = SmtpService(
+        username: 'sender@gmail.com',
+        password: 'app-password',
+        replyToEmail: 'support@gmail.com',
+        sendFunction: (Message msg, SmtpServer server) async {
+          customCaptured = msg;
+          return SendReport(msg, DateTime.now(), DateTime.now(), DateTime.now());
+        },
       );
       expect(
-        await rejectedService.sendOtpEmail(recipientEmail: 'a@b.com', otpCode: '123456'),
-        isFalse,
+        await customService.sendOtpEmail(recipientEmail: 'cust@gmail.com', otpCode: '123456'),
+        isTrue,
       );
+      expect(customCaptured?.headers['Reply-To'], isA<Address>());
+      expect((customCaptured?.headers['Reply-To'] as Address).mailAddress, 'support@gmail.com');
     });
 
-    test('sendEmailVerificationCode throws AuthFailure on Web when relay is missing and resets verified flag on resend', () async {
-      final webMissingRelayRepo = AuthRepository(
+    test('SmtpService sets descriptive lastError when unconfigured or auth fails and AuthRepository surfaces it', () async {
+      final unconfigured = SmtpService(username: '', password: '');
+      expect(
+        await unconfigured.sendOtpEmail(recipientEmail: 'a@b.com', otpCode: '123456'),
+        isFalse,
+      );
+      expect(unconfigured.lastError, contains('SMTP credentials are not configured'));
+
+      final authFailSmtp = SmtpService(
+        username: 'sender@gmail.com',
+        password: 'bad-password',
+        sendFunction: (Message msg, SmtpServer server) async {
+          throw Exception('535-5.7.8 Username and Password not accepted');
+        },
+      );
+      final authFailRepo = AuthRepository(
         auth: mockAuth,
         firestore: fakeFirestore,
-        smtpService: SmtpService(isWebOverride: true, webOtpWebhookUrl: ''),
+        smtpService: authFailSmtp,
       );
 
       await expectLater(
-        () => webMissingRelayRepo.sendEmailVerificationCode('web@coffee.com'),
-        throwsA(isA<AuthFailure>()),
+        () => authFailRepo.sendEmailVerificationCode('user@coffee.com'),
+        throwsA(
+          isA<AuthFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('SMTP authentication failed'),
+          ),
+        ),
       );
+    });
 
-      // Verify resend resets verified: true -> false and queues html in mail collection
+    test('sendEmailVerificationCode resets verified flag on resend and queues html in mail collection', () async {
       final code1 = await repository.sendEmailVerificationCode('resend@coffee.com');
       expect(await repository.verifyEmailCode(email: 'resend@coffee.com', code: code1), isTrue);
 

@@ -255,5 +255,31 @@ void main() {
       expect(box0Field.controller?.text, isEmpty);
       expect(box0Editable.focusNode.hasFocus, isTrue);
     });
+
+    test('AuthNotifier preserves pendingEmail across null authStateChanges and resend throws if missing', () async {
+      final notifier = container.read(authProvider.notifier);
+
+      await expectLater(
+        () => notifier.resendVerificationCode(),
+        throwsA(isA<AuthFailure>()),
+      );
+
+      await notifier.initiateSignUp(
+        name: 'Maria Clara',
+        email: 'maria@coughfee.ph',
+        phone: '+63 917 123 4567',
+        password: 'password123',
+      );
+
+      mockAuth._controller.add(null);
+      await Future<void>.delayed(Duration.zero);
+
+      final afterNullEvent = container.read(authProvider);
+      expect(afterNullEvent.pendingEmail, 'maria@coughfee.ph');
+      expect(afterNullEvent.pendingRegistration?['email'], 'maria@coughfee.ph');
+
+      final resentCode = await notifier.resendVerificationCode();
+      expect(resentCode, '654321');
+    });
   });
 }

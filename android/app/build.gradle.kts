@@ -18,6 +18,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.orderacoffee"
@@ -31,6 +35,34 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        val localEnv = mutableMapOf<String, String>()
+        val envFile = rootProject.file("../.env")
+        if (envFile.exists()) {
+            envFile.readLines().forEach { rawLine ->
+                val line = rawLine.trim()
+                if (line.isNotEmpty() && !line.startsWith("#")) {
+                    val eqIdx = line.indexOf('=')
+                    if (eqIdx > 0) {
+                        val key = line.substring(0, eqIdx).trim()
+                        val value = line.substring(eqIdx + 1).trim()
+                        localEnv[key] = value
+                    }
+                }
+            }
+        }
+        fun smtpField(name: String, defaultValue: String = "") {
+            val raw = localEnv[name] ?: defaultValue
+            val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+            buildConfigField("String", name, "\"$escaped\"")
+        }
+        smtpField("SMTP_HOST", "smtp.gmail.com")
+        smtpField("SMTP_PORT", "465")
+        smtpField("SMTP_SSL", "true")
+        smtpField("SMTP_USERNAME", "")
+        smtpField("SMTP_PASSWORD", "")
+        smtpField("SMTP_SENDER_EMAIL", "")
+        smtpField("SMTP_SENDER_NAME", "COUGHFEE")
     }
 
     buildTypes {

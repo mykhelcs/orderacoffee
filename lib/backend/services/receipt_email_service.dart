@@ -309,9 +309,10 @@ class ReceiptEmailService {
 
     final failureReason = kIsWeb
         ? 'Direct SMTP cannot run in a browser. Choose "Open in Mail App" to send via your mail client.'
-        : (_smtpService.isConfigured
-            ? 'Failed to deliver email via SMTP. Please check your internet connection and try again.'
-            : 'SMTP credentials are not configured in .env (SMTP_USERNAME / SMTP_PASSWORD). Use "Open in Mail App" or configure Gmail SMTP.');
+        : (_smtpService.lastError ??
+            (_smtpService.isConfigured
+                ? 'Failed to deliver email via SMTP. Please check your internet connection and try again.'
+                : 'SMTP credentials are not configured in .env (SMTP_USERNAME / SMTP_PASSWORD). Use "Open in Mail App" or configure Gmail SMTP.'));
 
     return ReceiptEmailResult(
       sent: false,

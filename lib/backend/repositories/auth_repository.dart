@@ -116,17 +116,16 @@ class AuthRepository {
       );
     }
 
-    // Dispatch via SMTP (mobile/desktop) or HTTPS relay (web)
+    // Dispatch via SMTP
     final sent = await _smtpService.sendOtpEmail(
       recipientEmail: cleanEmail,
       otpCode: code,
     );
 
     if (!sent) {
-      throw const AuthFailure(
-        kIsWeb
-            ? 'Unable to send verification email from web. Please ensure OTP_EMAIL_WEBHOOK_URL is configured and try again.'
-            : 'Failed to deliver verification email. Please check your internet connection or email address.',
+      throw AuthFailure(
+        _smtpService.lastError ??
+            'Failed to deliver verification email via SMTP. Please check your internet connection or SMTP settings.',
       );
     }
 

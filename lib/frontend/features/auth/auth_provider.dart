@@ -210,7 +210,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
               currentUid.startsWith('preview-') ||
               currentUid.startsWith('google-') ||
               currentUid.startsWith('admin-');
-          if (state.profile == null || !isBypassUser) {
+          if (state.profile == null) {
+            state = state.copyWith(clearProfile: true, isLoading: false);
+          } else if (!isBypassUser) {
             state = AuthState(lastLoginMethod: state.lastLoginMethod);
           }
         }
@@ -439,15 +441,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
   // ─── Resend Verification Code ───────────────────────────────────────────
 
   Future<String> resendVerificationCode() async {
-    final email = state.pendingEmail;
-    if (email == null || email.isEmpty) return '';
+    final pendingEmail = state.pendingEmail?.trim() ?? '';
+    final fallbackEmail = state.pendingRegistration?['email']?.trim() ?? '';
+    final email = pendingEmail.isNotEmpty ? pendingEmail : fallbackEmail;
+    if (email.isEmpty) {
+      throw const AuthFailure(
+        'No pending email address found. Please go back and sign up again.',
+      );
+    }
 
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      pendingEmail: email,
+    );
     try {
       final code = await _authRepo.sendEmailVerificationCode(email);
       state = state.copyWith(
         isLoading: false,
         lastGeneratedCode: code,
+        isVerificationSent: true,
       );
       return code;
     } catch (e) {
