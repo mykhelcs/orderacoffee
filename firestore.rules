@@ -61,9 +61,19 @@ service cloud.firestore {
         request.resource.data.codeHash is string &&
         request.resource.data.codeHash.size() == 64 &&
         request.resource.data.verified == false;
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified', 'codeHash', 'expiresAt', 'createdAt']) &&
-        !('code' in request.resource.data) &&
-        resource.data.verified == false;
+      allow update: if !('code' in request.resource.data) && (
+        (
+          resource.data.verified == false &&
+          request.resource.data.verified == true &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified'])
+        ) || (
+          request.resource.data.verified == false &&
+          request.resource.data.email == email &&
+          request.resource.data.codeHash is string &&
+          request.resource.data.codeHash.size() == 64 &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified', 'codeHash', 'expiresAt', 'createdAt'])
+        )
+      );
       allow list, delete: if isStaffOrAdmin();
     }
 

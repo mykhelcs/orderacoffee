@@ -96,8 +96,9 @@ class AuthRepository {
             await fs.collection('mail').add({
               'to': [cleanEmail],
               'message': {
-                'subject': 'Your COUGHFEE Verification Code: $code',
-                'text': 'Your 6-digit verification code is: $code. It expires in 10 minutes.',
+                'subject': _smtpService.buildOtpSubject(code),
+                'text': _smtpService.buildOtpPlainText(code),
+                'html': _smtpService.buildOtpHtml(code),
               },
             });
           } catch (_) {}
@@ -115,15 +116,17 @@ class AuthRepository {
       );
     }
 
-    // Dispatch via SMTP
+    // Dispatch via SMTP (mobile/desktop) or HTTPS relay (web)
     final sent = await _smtpService.sendOtpEmail(
       recipientEmail: cleanEmail,
       otpCode: code,
     );
 
-    if (!sent && !kIsWeb) {
+    if (!sent) {
       throw const AuthFailure(
-        'Failed to deliver verification email. Please check your internet connection or email address.',
+        kIsWeb
+            ? 'Unable to send verification email from web. Please ensure OTP_EMAIL_WEBHOOK_URL is configured and try again.'
+            : 'Failed to deliver verification email. Please check your internet connection or email address.',
       );
     }
 

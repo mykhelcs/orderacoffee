@@ -55,4 +55,20 @@ class SmtpConfig {
   /// Returns true if SMTP credentials have been provided.
   static bool get isConfigured =>
       username.trim().isNotEmpty && cleanPassword.isNotEmpty;
+
+  /// Optional HTTPS webhook URL used to dispatch OTP emails on Web builds
+  /// where raw TCP SMTP sockets are unsupported by browsers.
+  static const String webOtpWebhookUrl = String.fromEnvironment(
+    'OTP_EMAIL_WEBHOOK_URL',
+    defaultValue: '',
+  );
+
+  /// Optional shared token included in Web OTP webhook payloads.
+  static const String webOtpWebhookToken = String.fromEnvironment(
+    'OTP_EMAIL_WEBHOOK_TOKEN',
+    defaultValue: '',
+  );
+
+  /// Returns true if the Web HTTPS OTP relay URL has been configured.
+  static bool get isWebRelayConfigured => webOtpWebhookUrl.trim().isNotEmpty;
 }
