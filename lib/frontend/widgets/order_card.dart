@@ -9,7 +9,7 @@ import 'brand_button.dart';
 import 'ghost_button.dart';
 import 'status_badge.dart';
 
-class OrderCard extends StatefulWidget {
+class OrderCard extends StatelessWidget {
   const OrderCard({
     super.key,
     required this.order,
@@ -33,19 +33,9 @@ class OrderCard extends StatefulWidget {
   final VoidCallback? onUpdateRiderGps;
   final bool isStaffView;
 
-  @override
-  State<OrderCard> createState() => _OrderCardState();
-}
-
-class _OrderCardState extends State<OrderCard> {
-  bool _itemsExpanded = false;
-
   String _itemsSummary() {
-    final order = widget.order;
-    if (!widget.isStaffView) {
-      if (order.items.isEmpty) return '';
-      final first = order.items.first;
-      return '${first.qty}x ${first.name}';
+    if (!isStaffView) {
+      return order.items.map((i) => '${i.qty}x ${i.name}').join(', ');
     }
     return order.items.map((i) {
       final custom = i.customizationSummary;
@@ -56,10 +46,9 @@ class _OrderCardState extends State<OrderCard> {
     }).join('\n');
   }
 
-  String? _nextStatusValue() => widget.order.nextWorkflowStatus?.value;
+  String? _nextStatusValue() => order.nextWorkflowStatus?.value;
 
   int get _activeStepIndex {
-    final order = widget.order;
     if (order.type == OrderType.delivery) {
       return switch (order.status) {
         OrderStatus.received => 0,
@@ -82,16 +71,6 @@ class _OrderCardState extends State<OrderCard> {
 
   @override
   Widget build(BuildContext context) {
-    final order = widget.order;
-    final isStaffView = widget.isStaffView;
-    final onAdvance = widget.onAdvance;
-    final onMarkPaid = widget.onMarkPaid;
-    final onCancel = widget.onCancel;
-    final onUpdateRiderGps = widget.onUpdateRiderGps;
-    final onTrack = widget.onTrack;
-    final onReorder = widget.onReorder;
-    final onTap = widget.onTap;
-
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -121,11 +100,10 @@ class _OrderCardState extends State<OrderCard> {
         order.status == OrderStatus.preparing ||
         order.status == OrderStatus.ready ||
         order.status == OrderStatus.outForDelivery;
-    final showBelowMore = !isStaffView && order.extraItemCount > 0;
 
     final cardContent = Container(
       key: Key('order_card_container_${order.id}'),
-      margin: showBelowMore ? EdgeInsets.zero : const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: cardBg,
@@ -278,17 +256,15 @@ class _OrderCardState extends State<OrderCard> {
               ],
             ),
             const SizedBox(height: 10),
-            // Customer Tier 1: Clean Primary Item Title (without inline "+ N more")
+            // Customer Tier 1: All Order Item Titles in Serif Display Font
             Text(
-              order.primaryItemTitle,
+              order.productTitle,
               style: GoogleFonts.playfairDisplay(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: inkCol,
                 height: 1.2,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 4),
             // Customer Tier 3: Fulfillment & Items Metadata in Clean Body Font
@@ -310,8 +286,6 @@ class _OrderCardState extends State<OrderCard> {
                 color: inkCol.withValues(alpha: 0.8),
                 height: 1.35,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
             ),
             if (isActive) ...[
               const SizedBox(height: 10),
@@ -372,156 +346,15 @@ class _OrderCardState extends State<OrderCard> {
       ),
     );
 
-    final interactiveCard = onTap != null
-        ? InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: cardContent,
-          )
-        : cardContent;
-
-    if (!showBelowMore) {
-      return interactiveCard;
+    if (onTap != null) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: cardContent,
+      );
     }
 
-    final extraItems = order.items.skip(1).toList();
-    final extraCount = order.extraItemCount;
-    final moreLabel =
-        '+ $extraCount more ${extraCount == 1 ? 'item' : 'items'}';
-    final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          interactiveCard,
-          const SizedBox(height: 6),
-          if (_itemsExpanded)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: pillBg.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: lineCol),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final item in extraItems) ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${item.qty}x ${item.name}',
-                            style: GoogleFonts.figtree(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: inkCol,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          peso(item.total),
-                          style: GoogleFonts.figtree(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: muteCol,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (item.customizationSummary.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          item.customizationSummary,
-                          style: GoogleFonts.figtree(
-                            fontSize: 11.5,
-                            color: muteCol,
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 6),
-                  ],
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: InkWell(
-                      key: Key('order_more_items_${order.id}'),
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () =>
-                          setState(() => _itemsExpanded = !_itemsExpanded),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Show less',
-                              style: GoogleFonts.figtree(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: brandCol,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              Icons.keyboard_arrow_up_rounded,
-                              size: 16,
-                              color: brandCol,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            Align(
-              alignment: Alignment.centerRight,
-              child: InkWell(
-                key: Key('order_more_items_${order.id}'),
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() => _itemsExpanded = !_itemsExpanded),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: pillBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: lineCol),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        moreLabel,
-                        style: GoogleFonts.figtree(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: brandCol,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 16,
-                        color: brandCol,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+    return cardContent;
   }
 }
 

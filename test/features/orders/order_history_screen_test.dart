@@ -132,7 +132,7 @@ void main() {
   });
 
   testWidgets(
-      'Multi-item OrderCard places +2 more items below card container and expands inline on tap',
+      'Multi-item OrderCard displays all items without +2 more title or collapsible pill',
       (tester) async {
     final multiItemOrder = Order(
       id: 'ord-multi-items',
@@ -176,28 +176,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Title inside card is cleanly "Mocha", without "+ 2 more" concatenated
-    expect(find.text('Mocha'), findsOneWidget);
-    expect(find.text('Mocha + 2 more'), findsNothing);
+    // No "+ 2 more" anywhere for order items
+    expect(find.textContaining('+ 2 more'), findsNothing);
+    expect(find.textContaining('more items'), findsNothing);
+    expect(find.byKey(const Key('order_more_items_ord-multi-items')), findsNothing);
 
-    // Clickable "+ 2 more items" pill sits below the bordered card container
-    final morePill = find.byKey(const Key('order_more_items_ord-multi-items'));
-    expect(morePill, findsOneWidget);
-    expect(find.text('+ 2 more items'), findsOneWidget);
-    expect(find.text('1x Minimalist Ceramic Barista Mug'), findsNothing);
-
-    final cardBoxFinder = find.byKey(const Key('order_card_container_ord-multi-items'));
-    expect(cardBoxFinder, findsOneWidget);
-    final cardBottom = tester.getBottomLeft(cardBoxFinder).dy;
-    final pillTop = tester.getTopLeft(morePill).dy;
-    expect(pillTop, greaterThanOrEqualTo(cardBottom));
-
-    // Tapping expands extra items inline below the card
-    await tester.tap(morePill);
-    await tester.pumpAndSettle();
-    expect(find.text('1x Americano'), findsOneWidget);
-    expect(find.text('1x Minimalist Ceramic Barista Mug'), findsOneWidget);
-    expect(find.text('Show less'), findsOneWidget);
+    // Every item in the order is displayed directly inside the card
+    expect(
+      find.text('Mocha, Americano, Minimalist Ceramic Barista Mug'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('1x Mocha, 1x Americano, 1x Minimalist Ceramic Barista Mug'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
