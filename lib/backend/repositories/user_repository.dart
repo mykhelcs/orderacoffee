@@ -196,6 +196,36 @@ class UserRepository {
     }
   }
 
+  /// Tracks the driver's active delivery order on their own profile document.
+  Future<void> recordDriverDeliveryStart(String uid, String orderId) async {
+    final col = _usersCol;
+    if (col == null || uid.isEmpty || uid.startsWith('preview-') || uid == 'driver_demo') {
+      return;
+    }
+    try {
+      await col.doc(uid).update({
+        'currentDeliveryId': orderId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  /// Clears active delivery ID and increments lifetime trips when driver completes delivery.
+  Future<void> recordDriverDeliveryComplete(String uid) async {
+    final col = _usersCol;
+    if (col == null || uid.isEmpty || uid.startsWith('preview-') || uid == 'driver_demo') {
+      return;
+    }
+    try {
+      await col.doc(uid).update({
+        'currentDeliveryId': null,
+        'totalDeliveries': FieldValue.increment(1),
+        'isAvailable': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
   static final List<UserProfile> _fallbackSampleUsers = [
     const UserProfile(
       uid: 'admin-master',

@@ -64,6 +64,11 @@ final allOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(orderRepositoryProvider).watchAllOrders();
 });
 
+/// Stream of delivery orders only (matches Driver read rule).
+final deliveryOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
+  return ref.watch(orderRepositoryProvider).watchDeliveryOrders();
+});
+
 // ─── Orders State & Notifier ──────────────────────────────────────────────────
 
 @immutable
@@ -551,7 +556,11 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     return res;
   }
 
-  Future<void> advanceStatus(String orderId, OrderStatus next) async {
+  Future<void> advanceStatus(
+    String orderId,
+    OrderStatus next, {
+    bool byDriver = false,
+  }) async {
     Order? existing;
     if (next == OrderStatus.completed && _ref != null) {
       try {
@@ -559,9 +568,10 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       } catch (_) {}
     }
 
-    await _repo.advanceStatus(orderId, next);
+    await _repo.advanceStatus(orderId, next, byDriver: byDriver);
 
     if (next == OrderStatus.completed &&
+        !byDriver &&
         existing != null &&
         !existing.stampEarned &&
         _ref != null) {
@@ -576,6 +586,20 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         !existing.isReceiptEmailed &&
         (existing.userEmail ?? '').trim().contains('@')) {
       unawaited(_autoSendReceiptForOrder(orderId));
+    }
+  }
+
+  Future<void> claimCompletedOrderStamp(Order order) async {
+    if (order.status != OrderStatus.completed || order.stampEarned) return;
+    final currentUid = _ref?.read(authProvider).profile?.uid ?? '';
+    if (currentUid.isEmpty || currentUid != order.userId) return;
+
+    final claimed = await _repo.claimCompletedOrderStamp(order.id, currentUid);
+    if (claimed && _ref != null) {
+      await _ref.read(authProvider.notifier).syncOrderStampDelta(
+            1,
+            targetUserId: currentUid,
+          );
     }
   }
 

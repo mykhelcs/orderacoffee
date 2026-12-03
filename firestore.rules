@@ -114,14 +114,17 @@ service cloud.firestore {
         isDriver() &&
         resource.data.type == 'delivery' &&
         (!('driverId' in resource.data) || resource.data.driverId == null || resource.data.driverId == request.auth.uid) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['driverId']) ||
+          request.resource.data.driverId == request.auth.uid) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'driverId', 'driverName', 'driverPhone', 'driverStatus',
-          'riderLat', 'riderLng', 'status', 'paymentStatus',
+          'riderLat', 'riderLng', 'status', 'paymentStatus', 'paidAt',
           'receiptSentTo', 'receiptSentAt', 'receiptEmailStatus', 'updatedAt'
         ]) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) ||
-          (resource.data.status == 'ready' && request.resource.data.status == 'completed')) &&
-        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paymentStatus']) ||
+          (resource.data.status == 'ready' && request.resource.data.status == 'out_for_delivery') ||
+          (resource.data.status == 'out_for_delivery' && request.resource.data.status == 'completed')) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paymentStatus', 'paidAt']) ||
           (resource.data.payment == 'cash' && request.resource.data.status == 'completed' && request.resource.data.paymentStatus == 'paid'))
       ) || (
         isSignedIn() &&
@@ -131,6 +134,11 @@ service cloud.firestore {
           (resource.data.status == 'received' &&
            request.resource.data.status == 'cancelled' &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'tableReleased', 'updatedAt'])) ||
+          // Customer claiming +1 loyalty stamp once order reaches 'completed'
+          (resource.data.status == 'completed' &&
+           (!('stampEarned' in resource.data) || resource.data.stampEarned == false) &&
+           request.resource.data.stampEarned == true &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stampEarned', 'updatedAt'])) ||
           // Customer recording verified receipt email delivery metadata
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'userEmail',

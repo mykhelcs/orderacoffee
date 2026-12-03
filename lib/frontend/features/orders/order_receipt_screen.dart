@@ -520,6 +520,8 @@ class OrderReceiptScreen extends ConsumerWidget {
       case OrderStatus.ready:
       case OrderStatus.completed:
         return Colors.green;
+      case OrderStatus.outForDelivery:
+        return Colors.blue;
       case OrderStatus.cancelled:
         return Colors.red;
     }

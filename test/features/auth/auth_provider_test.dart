@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -289,6 +291,37 @@ void main() {
       // Now the upper-right "Last used" badge container is displayed on the Sign in with Google button
       expect(find.byKey(const Key('google_last_used_badge')), findsOneWidget);
       expect(find.text('Last used'), findsOneWidget);
+    });
+
+    test('Admin FirebaseAuth login fails loudly when users/{uid} lacks role="admin" in Firestore', () async {
+      final mockAuth = MockFirebaseAuth(
+        signedIn: true,
+        mockUser: MockUser(
+          uid: 'admin-missing-doc',
+          email: 'admin@cafego.ph',
+          displayName: 'Admin User',
+        ),
+      );
+      final fakeFs = FakeFirebaseFirestore();
+      final realAuthRepo = AuthRepository(auth: mockAuth, firestore: fakeFs);
+      final realUserRepo = UserRepository(firestore: fakeFs);
+
+      final testContainer = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(realAuthRepo),
+          userRepositoryProvider.overrideWithValue(realUserRepo),
+        ],
+      );
+      addTearDown(testContainer.dispose);
+
+      await expectLater(
+        () => testContainer.read(authProvider.notifier).signIn(
+              'admin@cafego.ph',
+              'Admin@123456',
+            ),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(testContainer.read(authProvider).isAuthenticated, isFalse);
     });
   });
 }

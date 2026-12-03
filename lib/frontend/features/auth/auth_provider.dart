@@ -250,21 +250,42 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final user = await _authRepo.logIn(email: email, password: password);
       await _saveLastLoginMethod('email');
+      UserProfile profile;
       try {
-        final profile = await _userRepo.getProfile(user.uid);
-        state = AuthState(profile: profile, lastLoginMethod: 'email');
-        unawaited(_registerPushNotifications(user.uid));
+        profile = await _userRepo.getProfile(user.uid);
       } catch (_) {
-        final baseProfile = UserProfile(
+        if (isAdm) {
+          bool hasAdminClaim = false;
+          try {
+            final token = await user.getIdTokenResult();
+            hasAdminClaim = token.claims?['admin'] == true;
+          } catch (_) {}
+          if (!hasAdminClaim) {
+            throw AuthFailure(
+              'Admin Firestore profile users/${user.uid} is missing or lacks role="admin".',
+              'missing-admin-role',
+            );
+          }
+        }
+        profile = UserProfile(
           uid: user.uid,
-          name: isAdm ? AdminConfig.displayName : (user.displayName ?? email.split('@').first),
-          email: email,
+          name: isAdm
+              ? AdminConfig.displayName
+              : (user.displayName ?? email.split('@').first),
+          email: email.trim(),
           phone: isAdm ? AdminConfig.phone : '',
           role: isAdm ? 'admin' : 'customer',
           isEmailVerified: true,
         );
-        state = AuthState(profile: baseProfile, lastLoginMethod: 'email');
       }
+      if (isAdm && profile.role != 'admin') {
+        throw AuthFailure(
+          'Account ${email.trim()} has role="${profile.role}" in Firestore; expected role="admin".',
+          'invalid-admin-role',
+        );
+      }
+      state = AuthState(profile: profile, lastLoginMethod: 'email');
+      unawaited(_registerPushNotifications(user.uid));
     } catch (e) {
       final errStr = e.toString();
 

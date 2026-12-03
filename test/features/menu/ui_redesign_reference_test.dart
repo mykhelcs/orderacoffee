@@ -107,7 +107,7 @@ void main() {
         total: 290,
         type: OrderType.delivery,
         payment: PaymentMethod.counter,
-        status: OrderStatus.ready, // "On the way"
+        status: OrderStatus.outForDelivery, // "On the way"
         items: [
           OrderItem(
             itemId: 'cappuccino',

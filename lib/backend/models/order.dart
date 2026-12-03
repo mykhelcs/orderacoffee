@@ -8,15 +8,22 @@ const double kFreeDeliveryThreshold = 500.0;
 const double kLoyaltyRewardDiscount = 140.0;
 
 enum OrderStatus {
-  received,
-  preparing,
-  ready,
-  completed,
-  cancelled;
+  received('received'),
+  preparing('preparing'),
+  ready('ready'),
+  outForDelivery('out_for_delivery'),
+  completed('completed'),
+  cancelled('cancelled');
+
+  const OrderStatus(this.value);
+  final String value;
 
   static OrderStatus fromString(String val) {
+    final normalized = val.trim().toLowerCase().replaceAll(' ', '_');
     return OrderStatus.values.firstWhere(
-      (s) => s.name.toLowerCase() == val.toLowerCase(),
+      (s) =>
+          s.value.toLowerCase() == normalized ||
+          s.name.toLowerCase() == val.trim().toLowerCase(),
       orElse: () => OrderStatus.received,
     );
   }
@@ -470,11 +477,32 @@ class Order {
     return '${items.first.name} + ${items.length - 1} more';
   }
 
+  /// Primary item display title used on customer order cards without inline "+N more".
+  String get primaryItemTitle =>
+      items.isEmpty ? 'CafeGO Order' : items.first.name;
+
+  /// Number of additional distinct line items beyond the first line item.
+  int get extraItemCount => items.length > 1 ? items.length - 1 : 0;
+
   String get shortCode {
     if (id.startsWith('ORD-')) return '#$id';
     final tail = id.length >= 4 ? id.substring(id.length - 4) : id;
     return '#BB${tail.toUpperCase()}';
   }
+
+  bool get requiresPrepayment =>
+      !(type == OrderType.delivery && payment == PaymentMethod.cash);
+
+  OrderStatus? get nextWorkflowStatus => switch (status) {
+        OrderStatus.received => OrderStatus.preparing,
+        OrderStatus.preparing => OrderStatus.ready,
+        OrderStatus.ready => type == OrderType.delivery
+            ? OrderStatus.outForDelivery
+            : OrderStatus.completed,
+        OrderStatus.outForDelivery => OrderStatus.completed,
+        OrderStatus.completed => null,
+        OrderStatus.cancelled => null,
+      };
 
   String get customerStatusLabel {
     switch (status) {
@@ -487,12 +515,14 @@ class Order {
       case OrderStatus.ready:
         switch (type) {
           case OrderType.delivery:
-            return 'Out for Delivery';
+            return 'Ready for Rider';
           case OrderType.dineIn:
             return 'Ready to Serve';
           case OrderType.pickup:
             return 'Ready for Pickup';
         }
+      case OrderStatus.outForDelivery:
+        return 'Out for Delivery';
       case OrderStatus.completed:
         return 'Completed';
       case OrderStatus.cancelled:
@@ -587,7 +617,7 @@ class Order {
       if (address != null) 'address': address,
       'payment': payment.value,
       'paymentStatus': paymentStatus.value,
-      'status': status.name,
+      'status': status.value,
       if (note != null) 'note': note,
       if (paymongoCheckoutId != null)
         'paymongoCheckoutId': paymongoCheckoutId,

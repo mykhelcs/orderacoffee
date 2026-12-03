@@ -343,12 +343,78 @@ void main() {
 
       await repository.advanceStatus(completedId, OrderStatus.preparing);
       await repository.advanceStatus(completedId, OrderStatus.ready);
+      await repository.advanceStatus(completedId, OrderStatus.outForDelivery);
       await repository.advanceStatus(completedId, OrderStatus.completed);
       await repository.cancelOrder(cancelledId);
 
       final all = await repository.watchAllOrders().first;
       final ids = all.map((o) => o.id).toSet();
       expect(ids, containsAll([activeId, completedId, cancelledId]));
+    });
+
+    test('O13: Delivery enforces 5-step flow (ready -> out_for_delivery -> completed), allows COD prep, and scopes driver completion writes', () async {
+      await fakeFirestore.collection('users').doc('cust_cod').set({
+        'name': 'COD Customer',
+        'stamps': 4,
+      });
+
+      final codId = await repository.placeOrder(const OrderDraft(
+        userId: 'cust_cod',
+        userName: 'COD Customer',
+        items: [OrderItem(itemId: '1', name: 'Spanish Latte', qty: 1, unitPrice: 170.0)],
+        type: OrderType.delivery,
+        address: 'IT Park Cebu',
+        payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.pending,
+        subtotal: 170.0,
+        deliveryFee: 45.0,
+      ));
+
+      // COD delivery CAN start preparing while paymentStatus is pending
+      await repository.advanceStatus(codId, OrderStatus.preparing);
+      await repository.advanceStatus(codId, OrderStatus.ready);
+
+      // Delivery CANNOT skip out_for_delivery directly to completed
+      await expectLater(
+        () => repository.advanceStatus(codId, OrderStatus.completed),
+        throwsA(isA<OrderStateFailure>()),
+      );
+
+      // Driver accepting ready delivery moves it to out_for_delivery
+      await repository.assignDriver(
+        codId,
+        driverId: 'driver_uid_1',
+        driverName: 'Driver Uno',
+      );
+      var ord = await repository.getOrder(codId);
+      expect(ord.status, OrderStatus.outForDelivery);
+      expect(ord.driverStatus, 'out_for_delivery');
+
+      // Driver completes COD delivery: updates status, driverStatus, paidAt, paymentStatus
+      // WITHOUT writing stampEarned or tableReleased or customer's users doc.
+      await repository.advanceStatus(
+        codId,
+        OrderStatus.completed,
+        byDriver: true,
+      );
+      ord = await repository.getOrder(codId);
+      expect(ord.status, OrderStatus.completed);
+      expect(ord.driverStatus, 'delivered');
+      expect(ord.paymentStatus, PaymentStatus.paid);
+      expect(ord.paidAt, isNotNull);
+      expect(ord.stampEarned, isFalse);
+
+      var custSnap = await fakeFirestore.collection('users').doc('cust_cod').get();
+      expect(custSnap.data()?['stamps'], 4);
+
+      // Customer claims stamp cleanly on their own order/profile
+      final claimed = await repository.claimCompletedOrderStamp(codId, 'cust_cod');
+      expect(claimed, isTrue);
+      ord = await repository.getOrder(codId);
+      expect(ord.stampEarned, isTrue);
+
+      custSnap = await fakeFirestore.collection('users').doc('cust_cod').get();
+      expect(custSnap.data()?['stamps'], 5);
     });
 
     test('O12: assignDriver prevents another driver from hijacking an already-assigned order', () async {

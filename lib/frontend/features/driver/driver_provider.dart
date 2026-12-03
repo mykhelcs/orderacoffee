@@ -23,6 +23,10 @@ class DriverNotifier {
           driverName: driverName,
           driverPhone: driverPhone,
         );
+    await _ref.read(userRepositoryProvider).recordDriverDeliveryStart(
+          driverId,
+          orderId,
+        );
   }
 
   Future<void> advanceRiderGps(Order order) async {
@@ -64,10 +68,19 @@ class DriverNotifier {
     return null;
   }
 
-  Future<void> completeDelivery(String orderId) async {
-    await _ref
-        .read(ordersProvider.notifier)
-        .advanceStatus(orderId, OrderStatus.completed);
+  Future<void> completeDelivery(String orderId, {String? driverId}) async {
+    await _ref.read(ordersProvider.notifier).advanceStatus(
+          orderId,
+          OrderStatus.completed,
+          byDriver: true,
+        );
+    final resolvedDriverId =
+        driverId ?? _ref.read(authProvider).profile?.uid ?? '';
+    if (resolvedDriverId.isNotEmpty) {
+      await _ref
+          .read(userRepositoryProvider)
+          .recordDriverDeliveryComplete(resolvedDriverId);
+    }
   }
 
   Future<void> setAvailability(String uid, bool isAvailable) async {

@@ -53,10 +53,20 @@ const List<String> kOrderSteps = [
   'completed',
 ];
 
+const List<String> kDeliveryOrderSteps = [
+  'received',
+  'preparing',
+  'ready',
+  'out_for_delivery',
+  'completed',
+];
+
 /// Human-readable labels for order statuses (matches LABEL in HTML reference).
 const Map<String, String> kOrderLabels = {
   'received': 'Received',
   'preparing': 'Preparing',
   'ready': 'Ready for pickup',
+  'out_for_delivery': 'Out for delivery',
+  'outForDelivery': 'Out for delivery',
   'completed': 'Completed',
 };

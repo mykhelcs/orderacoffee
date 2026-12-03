@@ -624,7 +624,13 @@ void main() {
         type: OrderType.delivery,
         status: OrderStatus.ready,
       );
-      expect(readyDelivery.customerStatusLabel, 'Out for Delivery');
+      expect(readyDelivery.customerStatusLabel, 'Ready for Rider');
+
+      final outForDelivery = unpaidReceived.copyWith(
+        type: OrderType.delivery,
+        status: OrderStatus.outForDelivery,
+      );
+      expect(outForDelivery.customerStatusLabel, 'Out for Delivery');
     });
 
     test('OrderRepository locks occupied dine-in tables until staff marks them available', () async {

@@ -41,14 +41,22 @@ class _FakeOrderRepository extends OrderRepository {
   }
 
   @override
-  Future<void> advanceStatus(String id, OrderStatus next) async {
+  Future<void> advanceStatus(
+    String id,
+    OrderStatus next, {
+    bool byDriver = false,
+  }) async {
     final current = _store[id];
     if (current == null) throw NotFoundFailure('Order not found: $id');
 
     final isValid = switch (current.status) {
       OrderStatus.received => next == OrderStatus.preparing || next == OrderStatus.cancelled,
       OrderStatus.preparing => next == OrderStatus.ready,
-      OrderStatus.ready => next == OrderStatus.completed,
+      OrderStatus.ready =>
+        current.type == OrderType.delivery
+            ? next == OrderStatus.outForDelivery
+            : next == OrderStatus.completed,
+      OrderStatus.outForDelivery => next == OrderStatus.completed,
       OrderStatus.completed => false,
       OrderStatus.cancelled => false,
     };

@@ -40,11 +40,29 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
 
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   bool _ratingShown = false;
+  bool _stampClaimRequested = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(StripeConfig.loadRuntimeKeys());
+  }
+
+  void _maybeClaimStamp(Order? order) {
+    if (order == null ||
+        order.status != OrderStatus.completed ||
+        order.stampEarned ||
+        _stampClaimRequested) {
+      return;
+    }
+    _stampClaimRequested = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref.read(ordersProvider.notifier).claimCompletedOrderStamp(order),
+        );
+      }
+    });
   }
 
   String _formatOrderCode(String id) {
@@ -248,10 +266,12 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           prevStatus != OrderStatus.completed) {
         ref.read(authProvider.notifier).refreshProfile();
       }
+      _maybeClaimStamp(nextOrder);
       _maybeScheduleRatingSheet(nextOrder);
     });
 
     final orderAsync = ref.watch(singleOrderStreamProvider(widget.orderId));
+    _maybeClaimStamp(orderAsync.valueOrNull);
     _maybeScheduleRatingSheet(orderAsync.valueOrNull);
     final menuItems = ref.watch(menuStreamProvider).valueOrNull ?? [];
 
@@ -288,15 +308,17 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
             );
           }
 
-          int activeStepIndex = 2; // Default to 'On the way'
+          int activeStepIndex = 2;
           if (order.status == OrderStatus.received) {
             activeStepIndex = 0;
           } else if (order.status == OrderStatus.preparing) {
             activeStepIndex = 1;
           } else if (order.status == OrderStatus.ready) {
             activeStepIndex = 2;
+          } else if (order.status == OrderStatus.outForDelivery) {
+            activeStepIndex = order.type == OrderType.delivery ? 3 : 2;
           } else if (order.status == OrderStatus.completed) {
-            activeStepIndex = 3;
+            activeStepIndex = order.type == OrderType.delivery ? 4 : 3;
           } else if (order.status == OrderStatus.cancelled) {
             activeStepIndex = -1;
           }
@@ -315,11 +337,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
           final riderCoords = (order.riderLat != null && order.riderLng != null)
               ? LatLng(order.riderLat!, order.riderLng!)
-              : (order.status == OrderStatus.ready && customerCoords != null
+              : ((order.status == OrderStatus.ready ||
+                          order.status == OrderStatus.outForDelivery) &&
+                      customerCoords != null
                   ? LocationService.interpolateLocation(
                       branchCoords,
                       customerCoords,
-                      0.5,
+                      order.status == OrderStatus.outForDelivery ? 0.65 : 0.45,
                     )
                   : null);
 
@@ -337,6 +361,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   riderLocation: riderCoords,
                   showRider: order.type == OrderType.delivery &&
                       (order.status == OrderStatus.ready ||
+                          order.status == OrderStatus.outForDelivery ||
                           order.riderLat != null),
                 ),
               ),
@@ -1417,7 +1442,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
               ? 'Order confirmed! Baristas will brew this shortly.'
               : 'Waiting for payment confirmation at counter or online.',
           OrderStatus.preparing => 'Baristas are crafting your pickup order.',
-          OrderStatus.ready =>
+          OrderStatus.ready || OrderStatus.outForDelivery =>
             'Ready at the pickup counter! Show ${_formatOrderCode(order.id)}.',
           OrderStatus.completed => 'Picked up! Enjoy your daily comfort brew.',
           OrderStatus.cancelled => 'This order was cancelled.',
@@ -1428,7 +1453,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
               : 'Please complete payment so baristas can start preparing.',
           OrderStatus.preparing =>
             'Crafting your order for ${order.tableNo ?? 'your table'}.',
-          OrderStatus.ready =>
+          OrderStatus.ready || OrderStatus.outForDelivery =>
             'Ready to serve at ${order.tableNo ?? 'the counter'}!',
           OrderStatus.completed => 'Served! Enjoy your CafeGO experience.',
           OrderStatus.cancelled => 'This order was cancelled.',
@@ -1436,9 +1461,12 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
       OrderType.delivery => switch (order.status) {
           OrderStatus.received => order.paymentStatus == PaymentStatus.paid
               ? 'Order confirmed! Waiting for kitchen queue.'
-              : 'Awaiting payment confirmation before prep starts.',
+              : (order.payment == PaymentMethod.cash
+                  ? 'Order confirmed! Kitchen is preparing — pay cash on delivery.'
+                  : 'Awaiting payment confirmation before prep starts.'),
           OrderStatus.preparing => 'Baristas are carefully crafting your order.',
-          OrderStatus.ready => 'Your order is on the way!',
+          OrderStatus.ready => 'Order is ready and awaiting rider pickup!',
+          OrderStatus.outForDelivery => 'Your order is on the way!',
           OrderStatus.completed => 'Delivered! Enjoy your coffee.',
           OrderStatus.cancelled => 'This order was cancelled.',
         },
@@ -1468,8 +1496,9 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
         ],
       OrderType.delivery => [
           (label: 'Confirmed', icon: Icons.check),
-          (label: 'Preparing', icon: Icons.favorite_rounded),
-          (label: 'On the way', icon: Icons.favorite_border_rounded),
+          (label: 'Preparing', icon: Icons.coffee_maker_rounded),
+          (label: 'Ready', icon: Icons.inventory_2_outlined),
+          (label: 'On the way', icon: Icons.delivery_dining_rounded),
           (label: 'Delivered', icon: Icons.check),
         ],
     };
@@ -1480,8 +1509,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           alignment: Alignment.center,
           children: [
             Positioned(
-              left: 28,
-              right: 28,
+              left: 24,
+              right: 24,
               top: 14,
               child: Row(
                 children: List.generate(steps.length - 1, (i) {
@@ -1514,41 +1543,47 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   iconColor = Colors.white.withValues(alpha: 0.9);
                 }
 
-                return Column(
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: circleColor,
-                        shape: BoxShape.circle,
-                        boxShadow: isCurrent
-                            ? [
-                                BoxShadow(
-                                  color: brownAccent.withValues(alpha: 0.4),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ]
-                            : null,
+                return Expanded(
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: circleColor,
+                          shape: BoxShape.circle,
+                          boxShadow: isCurrent
+                              ? [
+                                  BoxShadow(
+                                    color: brownAccent.withValues(alpha: 0.4),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Icon(
+                          steps[index].icon,
+                          size: 15,
+                          color: iconColor,
+                        ),
                       ),
-                      child: Icon(
-                        steps[index].icon,
-                        size: 15,
-                        color: iconColor,
+                      const SizedBox(height: 8),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          steps[index].label,
+                          maxLines: 1,
+                          style: GoogleFonts.figtree(
+                            fontSize: steps.length > 4 ? 11 : 12,
+                            fontWeight:
+                                isCurrent ? FontWeight.w700 : FontWeight.w500,
+                            color: isCurrent || isCompleted ? inkCol : muteCol,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      steps[index].label,
-                      style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        fontWeight:
-                            isCurrent ? FontWeight.w700 : FontWeight.w500,
-                        color: isCurrent || isCompleted ? inkCol : muteCol,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 );
               }),
             ),

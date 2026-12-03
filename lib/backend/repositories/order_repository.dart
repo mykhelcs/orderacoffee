@@ -664,7 +664,8 @@ class OrderRepository {
                 o.userId == cleanUid &&
                 (o.status == OrderStatus.received ||
                     o.status == OrderStatus.preparing ||
-                    o.status == OrderStatus.ready))
+                    o.status == OrderStatus.ready ||
+                    o.status == OrderStatus.outForDelivery))
             .toList()
           ..sort(_compareNewestFirst);
         if (hasFirestoreEmitted || merged.isNotEmpty) {
@@ -1043,7 +1044,8 @@ class OrderRepository {
             .where((o) =>
                 o.status == OrderStatus.received ||
                 o.status == OrderStatus.preparing ||
-                o.status == OrderStatus.ready)
+                o.status == OrderStatus.ready ||
+                o.status == OrderStatus.outForDelivery)
             .toList()
           ..sort((a, b) => (a.createdAt ?? DateTime(0))
               .compareTo(b.createdAt ?? DateTime(0)));
@@ -1058,7 +1060,12 @@ class OrderRepository {
 
       if (col != null) {
         fsSub = col
-            .where('status', whereIn: ['received', 'preparing', 'ready'])
+            .where('status', whereIn: [
+              'received',
+              'preparing',
+              'ready',
+              'out_for_delivery',
+            ])
             .snapshots()
             .listen(
               (s) {
@@ -1080,34 +1087,52 @@ class OrderRepository {
     });
   }
 
+  static bool isTransitionValid(
+    OrderStatus current,
+    OrderStatus next,
+    OrderType type,
+  ) {
+    return switch (current) {
+      OrderStatus.received =>
+        next == OrderStatus.preparing || next == OrderStatus.cancelled,
+      OrderStatus.preparing => next == OrderStatus.ready,
+      OrderStatus.ready => type == OrderType.delivery
+          ? next == OrderStatus.outForDelivery
+          : next == OrderStatus.completed,
+      OrderStatus.outForDelivery =>
+        type == OrderType.delivery && next == OrderStatus.completed,
+      OrderStatus.completed => false,
+      OrderStatus.cancelled => false,
+    };
+  }
+
   /// O8: Advance order status with strict workflow & payment validation.
   ///
-  /// - Blocks transitioning from `received` to `preparing` while unpaid.
-  /// - Credits +1 loyalty stamp only when transitioning to `completed`.
-  Future<void> advanceStatus(String id, OrderStatus next) async {
+  /// - Blocks transitioning from `received` to `preparing` while unpaid,
+  ///   except Cash-on-Delivery (COD) orders which are paid at the door.
+  /// - Delivery enforces `ready -> out_for_delivery -> completed`.
+  /// - When `byDriver` is true, writes only driver-whitelisted fields so
+  ///   least-privilege `firestore.rules` allow driver completion cleanly.
+  Future<void> advanceStatus(
+    String id,
+    OrderStatus next, {
+    bool byDriver = false,
+  }) async {
     await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
     bool awardedStamp = false;
     String orderUserId = '';
 
     if (local != null) {
-      final isValidTransition = switch (local.status) {
-        OrderStatus.received =>
-          next == OrderStatus.preparing || next == OrderStatus.cancelled,
-        OrderStatus.preparing => next == OrderStatus.ready,
-        OrderStatus.ready => next == OrderStatus.completed,
-        OrderStatus.completed => false,
-        OrderStatus.cancelled => false,
-      };
-
-      if (!isValidTransition) {
+      if (!isTransitionValid(local.status, next, local.type)) {
         throw OrderStateFailure(
-          'Invalid transition from "${local.status.name}" to "${next.name}"',
+          'Invalid transition from "${local.status.value}" to "${next.value}"',
         );
       }
 
       if (local.status == OrderStatus.received &&
           next == OrderStatus.preparing &&
+          local.requiresPrepayment &&
           local.paymentStatus != PaymentStatus.paid) {
         throw const OrderStateFailure(
           'Cannot start preparing an unpaid order. Please confirm payment first.',
@@ -1123,8 +1148,12 @@ class OrderRepository {
           local.deliveryLng != null) {
         final start = LatLng(local.branchLat!, local.branchLng!);
         final end = LatLng(local.deliveryLat!, local.deliveryLng!);
-        if (next == OrderStatus.ready) {
-          final mid = LocationService.interpolateAlongRoute(start, end, 0.45);
+        if (next == OrderStatus.ready || next == OrderStatus.outForDelivery) {
+          final mid = LocationService.interpolateAlongRoute(
+            start,
+            end,
+            next == OrderStatus.outForDelivery ? 0.6 : 0.45,
+          );
           nextRiderLat = mid.latitude;
           nextRiderLng = mid.longitude;
         } else if (next == OrderStatus.completed) {
@@ -1133,25 +1162,37 @@ class OrderRepository {
         }
       }
 
-      if (next == OrderStatus.completed && !local.stampEarned) {
+      if (next == OrderStatus.completed && !byDriver && !local.stampEarned) {
         awardedStamp = true;
         orderUserId = local.userId;
       }
 
+      final markPaidNow = next == OrderStatus.completed &&
+          (!byDriver || local.payment == PaymentMethod.cash);
+      final now = DateTime.now();
+
       _fallbackOrders[id] = local.copyWith(
         status: next,
-        paymentStatus: next == OrderStatus.completed
-            ? PaymentStatus.paid
-            : local.paymentStatus,
-        stampEarned:
-            next == OrderStatus.completed ? true : local.stampEarned,
-        tableReleased:
-            next == OrderStatus.completed ? true : local.tableReleased,
+        driverStatus: next == OrderStatus.outForDelivery
+            ? 'out_for_delivery'
+            : (next == OrderStatus.completed &&
+                    local.type == OrderType.delivery
+                ? 'delivered'
+                : local.driverStatus),
+        paymentStatus:
+            markPaidNow ? PaymentStatus.paid : local.paymentStatus,
+        paidAt: markPaidNow ? (local.paidAt ?? now) : local.paidAt,
+        stampEarned: (!byDriver && next == OrderStatus.completed)
+            ? true
+            : local.stampEarned,
+        tableReleased: (!byDriver && next == OrderStatus.completed)
+            ? true
+            : local.tableReleased,
         riderLat: nextRiderLat,
         riderLng: nextRiderLng,
-        updatedAt: DateTime.now(),
+        updatedAt: now,
       );
-      if (next == OrderStatus.completed) {
+      if (next == OrderStatus.completed && !byDriver) {
         _releasedOrderIds.add(id);
       }
       _unsyncedOrderIds.add(id);
@@ -1175,28 +1216,28 @@ class OrderRepository {
           final currentStatus = OrderStatus.fromString(
             (data['status'] as String?) ?? 'received',
           );
+          final orderType = OrderType.fromString(
+            (data['type'] as String?) ?? 'pickup',
+          );
+          final currentPayment = PaymentMethod.fromString(
+            (data['payment'] as String?) ?? 'counter',
+          );
           final currentPaymentStatus = PaymentStatus.fromString(
             (data['paymentStatus'] as String?) ?? 'unpaid',
           );
 
           if (local == null) {
-            final isValidTransition = switch (currentStatus) {
-              OrderStatus.received =>
-                next == OrderStatus.preparing || next == OrderStatus.cancelled,
-              OrderStatus.preparing => next == OrderStatus.ready,
-              OrderStatus.ready => next == OrderStatus.completed,
-              OrderStatus.completed => false,
-              OrderStatus.cancelled => false,
-            };
-
-            if (!isValidTransition) {
+            if (!isTransitionValid(currentStatus, next, orderType)) {
               throw OrderStateFailure(
-                'Invalid transition from "${currentStatus.name}" to "${next.name}"',
+                'Invalid transition from "${currentStatus.value}" to "${next.value}"',
               );
             }
 
+            final requiresPrepay = !(orderType == OrderType.delivery &&
+                currentPayment == PaymentMethod.cash);
             if (currentStatus == OrderStatus.received &&
                 next == OrderStatus.preparing &&
+                requiresPrepay &&
                 currentPaymentStatus != PaymentStatus.paid) {
               throw const OrderStateFailure(
                 'Cannot start preparing an unpaid order. Please confirm payment first.',
@@ -1205,17 +1246,37 @@ class OrderRepository {
           }
 
           final previouslyEarned = data['stampEarned'] as bool? ?? false;
-          if (next == OrderStatus.completed && !previouslyEarned) {
+          if (next == OrderStatus.completed && !byDriver && !previouslyEarned) {
             awardedStamp = true;
             orderUserId = (data['userId'] as String?) ?? orderUserId;
           }
 
+          final shouldMarkCodPaidByDriver = byDriver &&
+              next == OrderStatus.completed &&
+              currentPayment == PaymentMethod.cash &&
+              currentPaymentStatus != PaymentStatus.paid;
+
           await docRef.update({
-            'status': next.name,
+            'status': next.value,
+            if (next == OrderStatus.outForDelivery)
+              'driverStatus': 'out_for_delivery',
             if (next == OrderStatus.completed) ...{
-              'paymentStatus': PaymentStatus.paid.value,
-              'stampEarned': true,
-              'tableReleased': true,
+              if (byDriver) ...{
+                'driverStatus': 'delivered',
+                if (shouldMarkCodPaidByDriver) ...{
+                  'paymentStatus': PaymentStatus.paid.value,
+                  'paidAt': FieldValue.serverTimestamp(),
+                },
+              } else ...{
+                'paymentStatus': PaymentStatus.paid.value,
+                if (currentPaymentStatus != PaymentStatus.paid)
+                  'paidAt': FieldValue.serverTimestamp(),
+                if (orderType == OrderType.delivery &&
+                    (data['driverId'] as String? ?? '').isNotEmpty)
+                  'driverStatus': 'delivered',
+                'stampEarned': true,
+                'tableReleased': true,
+              },
             },
             'updatedAt': FieldValue.serverTimestamp(),
           });
@@ -1229,9 +1290,69 @@ class OrderRepository {
       }
     }
 
-    if (awardedStamp && orderUserId.isNotEmpty) {
+    if (awardedStamp && !byDriver && orderUserId.isNotEmpty) {
       await _adjustFirestoreUserStamps(orderUserId, 1);
     }
+  }
+
+  /// Customer-initiated atomic loyalty stamp claim after a Driver completes a delivery.
+  Future<bool> claimCompletedOrderStamp(
+    String orderId,
+    String customerUid,
+  ) async {
+    if (orderId.isEmpty || customerUid.isEmpty) return false;
+    await _ensureFallbackLoaded();
+    bool claimed = false;
+
+    final local = _fallbackOrders[orderId];
+    if (local != null) {
+      if (local.userId == customerUid &&
+          local.status == OrderStatus.completed &&
+          !local.stampEarned) {
+        _fallbackOrders[orderId] = local.copyWith(
+          stampEarned: true,
+          updatedAt: DateTime.now(),
+        );
+        _unsyncedOrderIds.add(orderId);
+        _notifyFallback();
+        if (_firestore == null) {
+          unawaited(_saveFallbackOrdersToPrefs());
+        }
+        claimed = true;
+      } else {
+        return false;
+      }
+    }
+
+    final col = _ordersCol;
+    if (col != null) {
+      try {
+        final docRef = col.doc(orderId);
+        final doc = await docRef.get();
+        if (!doc.exists) return claimed;
+        final data = doc.data() ?? {};
+        final owner = data['userId'] as String? ?? '';
+        final status = OrderStatus.fromString(data['status'] as String? ?? '');
+        final alreadyEarned = data['stampEarned'] as bool? ?? false;
+        if (owner != customerUid ||
+            status != OrderStatus.completed ||
+            alreadyEarned) {
+          return false;
+        }
+        await docRef.update({
+          'stampEarned': true,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        claimed = true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (claimed) {
+      await _adjustFirestoreUserStamps(customerUid, 1);
+    }
+    return claimed;
   }
 
   /// O9: Get completed orders for today (for sales summary calculation)
@@ -1310,6 +1431,55 @@ class OrderRepository {
     });
   }
 
+  /// Stream delivery orders only (matches Driver read rule `resource.data.type == 'delivery'`).
+  Stream<List<Order>> watchDeliveryOrders() {
+    return Stream<List<Order>>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      List<Order> latestFirestore = const [];
+      bool hasFirestoreEmitted = col == null;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
+
+      void emit() {
+        if (controller.isClosed) return;
+        final merged = _mergeOrders(latestFirestore)
+            .where((o) => o.type == OrderType.delivery)
+            .toList()
+          ..sort(_compareNewestFirst);
+        if (hasFirestoreEmitted || merged.isNotEmpty) {
+          controller.add(merged);
+        }
+      }
+
+      emit();
+
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null) {
+        fsSub = col
+            .where('type', isEqualTo: OrderType.delivery.value)
+            .snapshots()
+            .listen(
+              (s) {
+                hasFirestoreEmitted = true;
+                latestFirestore = s.docs.map(Order.fromFirestore).toList();
+                emit();
+              },
+              onError: (_) {
+                hasFirestoreEmitted = true;
+                emit();
+              },
+            );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
+  }
+
   /// O11: Assign driver to order atomically (prevents two drivers claiming the same order)
   Future<void> assignDriver(
     String orderId, {
@@ -1327,11 +1497,15 @@ class OrderRepository {
           'Order is already assigned to another driver.',
         );
       }
+      final shouldMoveOutForDelivery = local.status == OrderStatus.ready;
       _fallbackOrders[orderId] = local.copyWith(
         driverId: driverId,
         driverName: driverName,
         driverPhone: driverPhone,
-        driverStatus: 'assigned',
+        status:
+            shouldMoveOutForDelivery ? OrderStatus.outForDelivery : local.status,
+        driverStatus:
+            shouldMoveOutForDelivery ? 'out_for_delivery' : 'assigned',
         updatedAt: DateTime.now(),
       );
       _unsyncedOrderIds.add(orderId);
@@ -1351,7 +1525,8 @@ class OrderRepository {
           if (!snapshot.exists) {
             throw NotFoundFailure('Order not found: $orderId');
           }
-          final existingDriverId = snapshot.data()?['driverId'] as String?;
+          final data = snapshot.data() ?? {};
+          final existingDriverId = data['driverId'] as String?;
           if (existingDriverId != null &&
               existingDriverId.isNotEmpty &&
               existingDriverId != driverId) {
@@ -1360,11 +1535,19 @@ class OrderRepository {
             );
           }
 
+          final currentStatus = OrderStatus.fromString(
+            (data['status'] as String?) ?? 'received',
+          );
+          final shouldMoveOutForDelivery = currentStatus == OrderStatus.ready;
+
           transaction.update(docRef, {
             'driverId': driverId,
             'driverName': driverName,
             if (driverPhone != null) 'driverPhone': driverPhone,
-            'driverStatus': 'assigned',
+            if (shouldMoveOutForDelivery)
+              'status': OrderStatus.outForDelivery.value,
+            'driverStatus':
+                shouldMoveOutForDelivery ? 'out_for_delivery' : 'assigned',
             'updatedAt': FieldValue.serverTimestamp(),
           });
         });
@@ -1382,11 +1565,13 @@ class OrderRepository {
   /// O12: Record cash payment receipt (for cashier / staff)
   Future<void> markPaymentPaid(String orderId, {String? handledBy}) async {
     await _ensureFallbackLoaded();
+    final now = DateTime.now();
     final local = _fallbackOrders[orderId];
     if (local != null) {
       _fallbackOrders[orderId] = local.copyWith(
         paymentStatus: PaymentStatus.paid,
-        updatedAt: DateTime.now(),
+        paidAt: local.paidAt ?? now,
+        updatedAt: now,
       );
       _unsyncedOrderIds.add(orderId);
       _notifyFallback();
@@ -1400,6 +1585,7 @@ class OrderRepository {
       try {
         await col.doc(orderId).update({
           'paymentStatus': PaymentStatus.paid.value,
+          'paidAt': FieldValue.serverTimestamp(),
           if (handledBy != null) 'paymentHandledBy': handledBy,
           'paymentHandledAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
