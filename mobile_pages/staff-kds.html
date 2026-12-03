@@ -11,9 +11,14 @@
     .kds-pill.active { border-color: var(--brand); background: rgba(90,56,37,0.1); }
     .kds-count { font-family: var(--font-serif); font-size: 16px; font-weight: 800; color: var(--ink); }
     .kds-lbl { font-size: 10px; font-weight: 600; color: var(--mute); }
-    .timer-pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 800; color: #D6336C; background: rgba(214,51,108,0.12); border: 1px solid rgba(214,51,108,0.25); padding: 2px 7px; border-radius: 99px; }
+    .timer-pill { font-family: var(--font-mono); font-size: 11px; font-weight: 800; color: #D6336C; background: rgba(214,51,108,0.12); border: 1px solid rgba(214,51,108,0.25); padding: 2px 7px; border-radius: 99px; }
     .kds-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    .kds-card.unpaid { border-color: rgba(217,119,6,0.55); }
     .amber-note-box { margin-top: 8px; background: rgba(217,119,6,0.12); border: 1px solid rgba(217,119,6,0.35); color: var(--ink); border-radius: 10px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
+    .await-pay-box { margin-top: 10px; background: rgba(217,119,6,0.14); border: 1px solid rgba(217,119,6,0.45); color: #92400E; border-radius: 10px; padding: 8px 10px; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .dark-mode .await-pay-box { color: #FBBF24; }
+    .rider-wait-pill { flex: 1; background: rgba(46,125,50,0.12); border: 1px solid rgba(46,125,50,0.35); color: var(--ok); border-radius: 14px; padding: 11px 12px; font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .table-row { margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -63,6 +68,12 @@
       CafeDemo.setState(s => {
         const ord = s.orders.find(o => o.id === id);
         if (!ord) return s;
+        if (next === 'preparing' && ord.paymentStatus !== 'paid') {
+          return s;
+        }
+        if (next === 'completed' && ord.type === 'delivery') {
+          return s;
+        }
         ord.status = next;
         if (next === 'ready') {
           ord.items.forEach(it => {
@@ -73,8 +84,28 @@
         if (next === 'completed') {
           ord.paymentStatus = 'paid';
           ord.riderProgress = 1.0;
+          if (!ord.receiptSentTo) {
+            ord.receiptSentTo = ord.userEmail || (s.user && s.user.email) || 'customer@cafego.ph';
+            ord.receiptSentAt = Date.now();
+          }
           s.user.loyaltyStamps = Math.min(8, (s.user.loyaltyStamps || 0) + 1);
         }
+        return s;
+      });
+    }
+
+    function cancelTicket(id) {
+      CafeDemo.setState(s => {
+        const ord = s.orders.find(o => o.id === id);
+        if (ord && ord.status === 'received') ord.status = 'cancelled';
+        return s;
+      });
+    }
+
+    function markTableFree(id) {
+      CafeDemo.setState(s => {
+        const ord = s.orders.find(o => o.id === id);
+        if (ord) ord.tableReleased = true;
         return s;
       });
     }
@@ -93,13 +124,9 @@
 
     function renderKds(state) {
       const queue = (state.orders || []).filter(o => o.status !== 'completed' && o.status !== 'cancelled');
-      const recCount = queue.filter(o => o.status === 'received').length;
-      const prepCount = queue.filter(o => o.status === 'preparing').length;
-      const readyCount = queue.filter(o => o.status === 'ready').length;
-
-      document.getElementById('cRec').textContent = recCount;
-      document.getElementById('cPrep').textContent = prepCount;
-      document.getElementById('cReady').textContent = readyCount;
+      document.getElementById('cRec').textContent = queue.filter(o => o.status === 'received').length;
+      document.getElementById('cPrep').textContent = queue.filter(o => o.status === 'preparing').length;
+      document.getElementById('cReady').textContent = queue.filter(o => o.status === 'ready').length;
       document.getElementById('cAll').textContent = queue.length;
 
       const shown = kdsFilter === 'all' ? queue : queue.filter(o => o.status === kdsFilter);
@@ -110,27 +137,52 @@
       }
 
       feed.innerHTML = shown.map(o => {
+        const isUnpaid = o.paymentStatus !== 'paid';
         const nextStatus = o.status === 'received' ? 'preparing' : o.status === 'preparing' ? 'ready' : 'completed';
         const ctaText = o.status === 'received' ? 'Start Preparing' : o.status === 'preparing' ? 'Mark as Ready' : 'Mark as Handed Off';
-        const typeLbl = o.type === 'delivery' ? 'Delivery' : (o.type === 'dineIn' ? 'Dine-in' : 'Pickup');
+        const typeLbl = o.type === 'delivery'
+          ? 'Delivery'
+          : (o.type === 'dineIn'
+            ? `Dine-In • ${o.tableNo || 'Open Seating'}${o.serveware ? ` • ${o.serveware}` : ''}`
+            : `Pickup${o.pickupTime ? ` • ${o.pickupTime}` : ''}`);
+
+        let primaryCtaHtml = '';
+        if (o.status === 'ready' && o.type === 'delivery') {
+          const riderLbl = o.driverName ? `Out with ${o.driverName}` : 'Awaiting Rider Pickup';
+          primaryCtaHtml = `<div class="rider-wait-pill">🛵 ${riderLbl}</div>`;
+        } else {
+          const blocked = o.status === 'received' && isUnpaid;
+          primaryCtaHtml = `<button type="button" class="brand-btn ${blocked ? 'disabled' : ''}" style="flex:1; height:42px; font-size:13px;" ${blocked ? `onclick="openCashier('${o.id}')"` : `onclick="advanceTicket('${o.id}', '${nextStatus}')"`}>${ctaText}</button>`;
+        }
+
+        const tableBanner = (o.type === 'dineIn' && o.tableNo && o.tableNo !== 'Open Seating')
+          ? `<div class="table-row">
+              <span style="color:${o.tableReleased ? 'var(--ok)' : 'var(--ink)'};">${o.tableReleased ? `✓ ${o.tableNo} marked available` : `🪑 ${o.tableNo} currently occupied`}</span>
+              ${!o.tableReleased ? `<button type="button" class="ghost-btn" style="padding:4px 8px; font-size:11px;" onclick="markTableFree('${o.id}')">Mark Available</button>` : ''}
+            </div>`
+          : '';
+
         return `
-          <div class="kds-card">
+          <div class="kds-card ${isUnpaid ? 'unpaid' : ''}">
             <div class="row-between" style="gap:8px;">
               <strong style="font-family:var(--font-serif); font-size:17px;">${o.userName}</strong>
               <div style="display:flex; align-items:center; gap:6px;">
                 <span class="timer-pill" data-created="${o.createdAt}">⏱ ${formatElapsed(o.createdAt)}</span>
-                <span class="status-badge">${CafeDemo.statusLabel(o.status)}</span>
+                <span class="status-badge ${CafeDemo.statusBadgeClass(o)}">${CafeDemo.statusLabel(o.status)}</span>
               </div>
             </div>
             <div class="muted-text" style="margin-top:4px; font-size:12px;">
-              ${o.items.length} item(s) • ${typeLbl} • ${o.payment} (${o.paymentStatus.toUpperCase()}) • ${CafeDemo.peso(o.total)}
+              ${o.items.length} item(s) • ${typeLbl} • ${o.payment} (${(o.paymentStatus || 'pending').toUpperCase()}) • ${CafeDemo.peso(o.total)}
             </div>
             <div class="divider"></div>
             ${o.items.map(it => `<div style="font-size:13px; font-weight:600; margin-bottom:3px;">${it.qty}x ${it.name} ${it.summary ? `<span class="muted-text">(${it.summary})</span>` : ''}</div>`).join('')}
             ${o.note ? `<div class="amber-note-box">Special Instruction: ${o.note}</div>` : ''}
-            <div style="display:flex; gap:8px; margin-top:12px;">
-              <button type="button" class="brand-btn" style="flex:1; height:44px; font-size:13.5px;" onclick="advanceTicket('${o.id}', '${nextStatus}')">${ctaText}</button>
-              ${o.paymentStatus === 'pending' ? `<button type="button" class="ghost-btn" style="padding:0 12px; font-size:12px;" onclick="openCashier('${o.id}')">Receive Cash</button>` : ''}
+            ${tableBanner}
+            ${(o.status === 'received' && isUnpaid) ? `<div class="await-pay-box">🔒 Awaiting Payment — Confirm payment before preparing</div>` : ''}
+            <div style="display:flex; gap:6px; margin-top:12px; flex-wrap:wrap;">
+              ${primaryCtaHtml}
+              ${o.status === 'received' ? `<button type="button" class="ghost-btn" style="padding:0 10px; height:42px; font-size:12px; color:var(--bad);" onclick="cancelTicket('${o.id}')">Cancel</button>` : ''}
+              ${isUnpaid ? `<button type="button" class="ghost-btn" style="padding:0 10px; height:42px; font-size:12px;" onclick="openCashier('${o.id}')">💵 Receive Cash</button>` : ''}
             </div>
           </div>
         `;

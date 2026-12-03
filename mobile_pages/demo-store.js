@@ -213,14 +213,23 @@
       orders: [
         {
           id: 'BB842A',
-          userName: 'Maria Clara Santos',
+          userName: 'Customer User',
+          userEmail: 'customer@cafego.ph',
+          customerPhone: '+63912345604',
+          backupPhone: '',
           status: 'received',
           type: 'delivery',
           branchId: 'branch-bgc',
           branchName: 'CafeGO BGC High Street',
           address: 'Unit 1204, High Street South, BGC, Taguig',
-          payment: 'GCash',
+          pickupTime: null,
+          tableNo: null,
+          serveware: null,
+          tableReleased: false,
+          payment: 'Stripe',
           paymentStatus: 'paid',
+          receiptSentTo: 'customer@cafego.ph',
+          receiptSentAt: Date.now() - 4 * 60000,
           subtotal: 265,
           deliveryFee: 45,
           discount: 0,
@@ -256,13 +265,22 @@
         {
           id: 'BB841C',
           userName: 'Juan Dela Cruz',
+          userEmail: 'juan@cafego.ph',
+          customerPhone: '+639178899001',
+          backupPhone: '',
           status: 'preparing',
-          type: 'pickup',
+          type: 'dineIn',
           branchId: 'branch-bgc',
           branchName: 'CafeGO BGC High Street',
           address: null,
-          payment: 'Pay at counter',
-          paymentStatus: 'pending',
+          pickupTime: null,
+          tableNo: 'Table 2',
+          serveware: 'For Here (Mug / Glass)',
+          tableReleased: false,
+          payment: 'Stripe',
+          paymentStatus: 'paid',
+          receiptSentTo: 'juan@cafego.ph',
+          receiptSentAt: Date.now() - 7 * 60000,
           subtotal: 140,
           deliveryFee: 0,
           discount: 0,
@@ -287,15 +305,66 @@
           ]
         },
         {
+          id: 'BB840B',
+          userName: 'Elena Mendoza',
+          userEmail: 'elena@cafego.ph',
+          customerPhone: '+639175551234',
+          backupPhone: '+639981112233',
+          status: 'received',
+          type: 'delivery',
+          branchId: 'branch-bgc',
+          branchName: 'CafeGO BGC High Street',
+          address: 'Serendra Two, BGC, Taguig',
+          pickupTime: null,
+          tableNo: null,
+          serveware: null,
+          tableReleased: false,
+          payment: 'Cash on delivery',
+          paymentStatus: 'pending',
+          receiptSentTo: null,
+          receiptSentAt: null,
+          subtotal: 150,
+          deliveryFee: 45,
+          discount: 0,
+          total: 195,
+          note: 'Call upon arrival • Primary: +63 917 555 1234 • Backup: +63 998 111 2233',
+          createdAt: Date.now() - 10 * 60000,
+          driverId: null,
+          driverName: null,
+          driverStatus: null,
+          riderProgress: 0.1,
+          rating: null,
+          items: [
+            {
+              itemId: 'iced-spanish-latte',
+              name: 'Iced Spanish Latte Royale',
+              qty: 1,
+              total: 150,
+              summary: 'Medium • Normal Ice • 100%',
+              note: '',
+              imageUrl: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=600&q=80'
+            }
+          ]
+        },
+        {
           id: 'AA1904',
-          userName: 'Andrea Reyes',
+          userName: 'Customer User',
+          userEmail: 'customer@cafego.ph',
+          customerPhone: '+63912345604',
+          backupPhone: '',
           status: 'completed',
           type: 'delivery',
           branchId: 'branch-makati',
           branchName: 'CafeGO Ayala Triangle',
           address: 'Salcedo Village, Makati',
-          payment: 'Maya',
+          pickupTime: null,
+          tableNo: null,
+          serveware: null,
+          tableReleased: false,
+          payment: 'Stripe',
           paymentStatus: 'paid',
+          receiptSentTo: 'customer@cafego.ph',
+          receiptSentAt: Date.now() - 47 * 60000,
           subtotal: 160,
           deliveryFee: 45,
           discount: 0,
@@ -406,6 +475,73 @@
     return map[status] || status;
   }
 
+  function customerStatusLabel(order) {
+    if (!order) return '';
+    if (order.status === 'received') {
+      return order.paymentStatus === 'paid' ? 'Pending Prep' : 'Pending Payment';
+    }
+    if (order.status === 'preparing') return 'Preparing';
+    if (order.status === 'ready') {
+      if (order.type === 'delivery') return 'Out for Delivery';
+      if (order.type === 'dineIn') return 'Ready to Serve';
+      return 'Ready for Pickup';
+    }
+    if (order.status === 'completed') return 'Completed';
+    if (order.status === 'cancelled') return 'Cancelled';
+    return statusLabel(order.status);
+  }
+
+  function statusBadgeClass(order) {
+    if (!order) return '';
+    if (order.status === 'cancelled') return 'cancelled';
+    if (order.status === 'received' && order.paymentStatus !== 'paid') return 'pending';
+    if (order.status === 'preparing') return 'preparing';
+    if (order.status === 'ready') return 'ready';
+    if (order.status === 'completed') return 'completed';
+    return '';
+  }
+
+  function shortCode(id) {
+    if (!id) return '#BB0000';
+    if (id.startsWith('ORD-')) return '#' + id;
+    const tail = id.length >= 4 ? id.slice(-4).toUpperCase() : id.toUpperCase();
+    return '#BB' + tail;
+  }
+
+  function productTitle(order) {
+    const items = (order && order.items) || [];
+    if (!items.length) return 'CafeGO Order';
+    if (items.length === 1) return items[0].name;
+    return `${items[0].name} + ${items.length - 1} more`;
+  }
+
+  function extractPhones(order) {
+    if (!order) return { primary: '', backup: '' };
+    const clean = (raw) => {
+      const m = String(raw || '').match(/(\+63|0)9\d{9}/);
+      return m ? m[0] : '';
+    };
+    const note = String(order.note || '');
+    const pMatch = note.match(/Primary:\s*(\+?[\d\s-]{10,16})/i);
+    const bMatch = note.match(/Backup:\s*(\+?[\d\s-]{10,16})/i);
+    const normalize = (s) => String(s || '').replace(/[\s-]/g, '');
+    const primary = clean(order.customerPhone) || clean(normalize(pMatch && pMatch[1])) || clean(normalize(note));
+    const backup = clean(order.backupPhone) || clean(normalize(bMatch && bMatch[1]));
+    return { primary, backup };
+  }
+
+  function isTableOccupied(orders, branchId, tableNo) {
+    if (!tableNo || tableNo === 'Open Seating') return false;
+    return (orders || []).some(o =>
+      o.type === 'dineIn' &&
+      !o.tableReleased &&
+      o.status !== 'completed' &&
+      o.status !== 'cancelled' &&
+      (o.branchId || 'branch-bgc') === (branchId || 'branch-bgc') &&
+      o.tableNo === tableNo
+    );
+  }
+
   function updateNavBadges(state) {
     const count = (state.cart || []).reduce((s, c) => s + (c.qty || 0), 0);
     document.querySelectorAll('.nav-badge[data-cart-badge]').forEach(el => {
@@ -511,6 +647,12 @@
     onUpdate,
     peso,
     statusLabel,
+    customerStatusLabel,
+    statusBadgeClass,
+    shortCode,
+    productTitle,
+    extractPhones,
+    isTableOccupied,
     updateNavBadges,
     buildDefaultState
   };

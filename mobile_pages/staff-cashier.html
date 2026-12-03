@@ -77,7 +77,13 @@
     function confirmReceipt() {
       CafeDemo.setState(s => {
         const o = s.orders.find(x => x.id === targetOrderId);
-        if (o) o.paymentStatus = 'paid';
+        if (o) {
+          o.paymentStatus = 'paid';
+          if (!o.receiptSentTo) {
+            o.receiptSentTo = o.userEmail || (s.user && s.user.email) || 'customer@cafego.ph';
+            o.receiptSentAt = Date.now();
+          }
+        }
         return s;
       });
       window.location.href = 'staff-kds.html';

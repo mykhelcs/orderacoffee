@@ -6,8 +6,14 @@
   <title>CafeGO — Your Orders</title>
   <link rel="stylesheet" href="styles.css" />
   <style>
-    .active-banner { background: linear-gradient(135deg, #5A3825 0%, #3B2314 100%); color: #FFFFFF; border-radius: 18px; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-decoration: none; margin-bottom: 16px; box-shadow: 0 6px 16px rgba(90,56,37,0.25); cursor: pointer; }
-    .order-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    .order-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 15px; margin-bottom: 12px; cursor: pointer; }
+    .order-card.active-card { border-color: rgba(212,151,85,0.55); border-width: 1.3px; }
+    .sec-hdr { font-size: 13px; font-weight: 700; color: var(--mute); margin: 4px 0 8px; }
+    .strip-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+    .strip-bar { height: 4px; border-radius: 99px; background: var(--line); }
+    .strip-bar.reached { background: var(--brand); }
+    .strip-lbl { font-size: 10px; color: var(--mute); margin-top: 4px; font-weight: 500; }
+    .strip-lbl.reached { color: var(--brand); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -26,8 +32,12 @@
       </header>
 
       <main class="screen-scroll page-pad">
-        <h1 class="page-title" style="margin-bottom:14px;">Your orders</h1>
-        <div id="activeHighlightWrap"></div>
+        <h1 class="page-title" style="margin-bottom:10px;">Your orders</h1>
+        <div class="chips-row" style="padding:0 0 12px;" id="ordersFilterRow">
+          <button type="button" class="cat-chip active" id="fAllBtn" onclick="setOrdersFilter('all')">All (0)</button>
+          <button type="button" class="cat-chip" id="fActBtn" onclick="setOrdersFilter('active')">Active (0)</button>
+          <button type="button" class="cat-chip" id="fPastBtn" onclick="setOrdersFilter('past')">Past (0)</button>
+        </div>
         <div id="ordersList"></div>
       </main>
 
@@ -45,11 +55,24 @@
   <script src="demo-store.js"></script>
   <script src="shared.js"></script>
   <script>
-    function openOrder(id, target) {
+    let filterMode = 'all';
+
+    function setOrdersFilter(mode) {
+      filterMode = mode;
+      document.getElementById('fAllBtn').classList.toggle('active', mode === 'all');
+      document.getElementById('fActBtn').classList.toggle('active', mode === 'active');
+      document.getElementById('fPastBtn').classList.toggle('active', mode === 'past');
+      renderOrdersHub(CafeDemo.getState());
+    }
+
+    function openOrder(id, target, ev) {
+      if (ev) ev.stopPropagation();
       CafeDemo.setState(s => { s.activeOrderId = id; return s; });
       window.location.href = target;
     }
-    function reorder(id) {
+
+    function reorder(id, ev) {
+      if (ev) ev.stopPropagation();
       CafeDemo.setState(s => {
         const ord = s.orders.find(o => o.id === id);
         if (!ord) return s;
@@ -68,42 +91,88 @@
       window.location.href = 'cart.html';
     }
 
-    CafeDemo.onUpdate(state => {
-      CafeDemo.updateNavBadges(state);
-      const orders = state.orders || [];
-      const active = orders.find(o => o.status !== 'completed' && o.status !== 'cancelled');
-      const hiWrap = document.getElementById('activeHighlightWrap');
-      if (active) {
-        hiWrap.innerHTML = `
-          <div class="active-banner" onclick="openOrder('${active.id}', 'order-tracking.html')">
-            <div>
-              <div style="font-size:11.5px; color:#E5A862; font-weight:700;">Estimated Delivery: 15–20 mins</div>
-              <div style="font-family:var(--font-serif); font-size:16.5px; font-weight:700; margin-top:3px;">Your order #${active.id} is ${CafeDemo.statusLabel(active.status).toLowerCase()}!</div>
-              <div style="font-size:12px; color:rgba(255,255,255,0.82); margin-top:2px;">Tap to track live delivery</div>
-            </div>
-            <span style="font-size:24px;">🛵</span>
-          </div>
-        `;
-      } else {
-        hiWrap.innerHTML = '';
-      }
+    function stepStripHtml(status) {
+      const steps = ['Received', 'Preparing', 'Ready', 'Done'];
+      const idx = status === 'received' ? 0 : status === 'preparing' ? 1 : status === 'ready' ? 2 : status === 'completed' ? 3 : -1;
+      return `<div class="strip-grid">${steps.map((lbl, i) => `
+        <div>
+          <div class="strip-bar ${i <= idx ? 'reached' : ''}"></div>
+          <div class="strip-lbl ${i <= idx ? 'reached' : ''}">${lbl}</div>
+        </div>
+      `).join('')}</div>`;
+    }
 
-      document.getElementById('ordersList').innerHTML = orders.map(o => `
-        <div class="order-card">
-          <div class="row-between">
-            <strong style="font-family:var(--font-serif); font-size:17px;">#${o.id}</strong>
-            <span class="status-badge ${o.status === 'cancelled' ? 'cancelled' : ''}">${CafeDemo.statusLabel(o.status)}</span>
+    function renderCardHtml(o, isActive) {
+      const dt = new Date(o.createdAt || Date.now()).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const typeDesc = o.type === 'dineIn'
+        ? `Dine-In • ${o.tableNo || 'Open Seating'}`
+        : o.type === 'delivery'
+          ? (o.address ? `Delivery • ${o.address}` : 'Delivery')
+          : `Pickup • ${o.pickupTime || 'ASAP'}`;
+      const payCol = o.paymentStatus === 'paid' ? 'var(--ok)' : 'var(--mute)';
+      return `
+        <div class="order-card ${isActive ? 'active-card' : ''}" onclick="openOrder('${o.id}', 'order-receipt.html')">
+          <div class="row-between" style="gap:8px;">
+            <span class="id-pill">${CafeDemo.shortCode(o.id)}</span>
+            <span class="muted-text" style="flex:1; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${dt}</span>
+            <span class="status-badge ${CafeDemo.statusBadgeClass(o)}">${CafeDemo.customerStatusLabel(o)}</span>
           </div>
-          <div class="muted-text" style="margin:8px 0 10px; line-height:1.4;">
-            ${o.items.map(i => `${i.qty}x ${i.name}`).join(', ')} • ${CafeDemo.peso(o.total)}
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button type="button" class="ghost-btn" onclick="openOrder('${o.id}', '${o.status === 'completed' ? 'order-receipt.html' : 'order-tracking.html'}')">Track</button>
-            <button type="button" class="ghost-btn" onclick="reorder('${o.id}')">Reorder</button>
+          <div style="font-family:var(--font-serif); font-size:17.5px; font-weight:700; color:var(--ink); margin-top:8px; line-height:1.2;">${CafeDemo.productTitle(o)}</div>
+          <div class="muted-text" style="font-size:12px; font-weight:600; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${typeDesc}</div>
+          <div style="font-size:12.5px; color:var(--ink); opacity:0.82; margin-top:2px;">${o.items.map(i => `${i.qty}x ${i.name}`).join(', ')}</div>
+          ${isActive ? stepStripHtml(o.status) : ''}
+          <div class="divider" style="margin:10px 0;"></div>
+          <div class="row-between" style="gap:8px;">
+            <div>
+              <div style="font-size:11px; font-weight:700; color:${payCol};">${o.payment} • ${(o.paymentStatus || 'pending').toUpperCase()}</div>
+              <div style="font-size:15.5px; font-weight:800; font-variant-numeric:tabular-nums;">${CafeDemo.peso(o.total)}</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              ${isActive ? `<button type="button" class="ghost-btn" style="padding:7px 10px; font-size:12px;" onclick="openOrder('${o.id}', 'order-tracking.html', event)">Track</button>` : ''}
+              <button type="button" class="ghost-btn" style="padding:7px 10px; font-size:12px;" onclick="reorder('${o.id}', event)">↻ Reorder</button>
+            </div>
           </div>
         </div>
-      `).join('');
-    });
+      `;
+    }
+
+    function renderOrdersHub(state) {
+      CafeDemo.updateNavBadges(state);
+      const orders = [...(state.orders || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const active = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
+      const past = orders.filter(o => o.status === 'completed' || o.status === 'cancelled');
+
+      document.getElementById('fAllBtn').textContent = `All (${orders.length})`;
+      document.getElementById('fActBtn').textContent = `Active (${active.length})`;
+      document.getElementById('fPastBtn').textContent = `Past (${past.length})`;
+
+      const wrap = document.getElementById('ordersList');
+      if (!orders.length) {
+        wrap.innerHTML = `<div class="card-box muted-text" style="text-align:center; padding:32px 16px;">No orders yet.</div>`;
+        return;
+      }
+
+      let html = '';
+      if (filterMode !== 'past') {
+        if (active.length) {
+          html += `<div class="sec-hdr">Active Orders (${active.length})</div>`;
+          html += active.map(o => renderCardHtml(o, true)).join('');
+        } else if (filterMode === 'active') {
+          html += `<div class="muted-text" style="text-align:center; padding:28px 12px;">No active orders right now.</div>`;
+        }
+      }
+      if (filterMode !== 'active') {
+        if (past.length) {
+          html += `<div class="sec-hdr" style="margin-top:8px;">Order History (${past.length})</div>`;
+          html += past.map(o => renderCardHtml(o, false)).join('');
+        } else if (filterMode === 'past') {
+          html += `<div class="muted-text" style="text-align:center; padding:28px 12px;">No past orders yet.</div>`;
+        }
+      }
+      wrap.innerHTML = html;
+    }
+
+    CafeDemo.onUpdate(renderOrdersHub);
   </script>
 </body>
 </html>

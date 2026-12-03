@@ -56,9 +56,10 @@
           <div id="actItemsLbl" class="muted-text" style="margin-top:8px;">2 items • Total ₱ 310.00</div>
 
           <div id="payBox"></div>
+          <div id="callCustomerToast" style="display:none; margin-bottom:10px; padding:10px 12px; border-radius:12px; background:rgba(46,125,50,0.12); border:1px solid rgba(46,125,50,0.35); font-size:12px; font-weight:600; color:var(--ok);"></div>
 
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
-            <button type="button" class="ghost-btn">📞 Call Customer</button>
+            <button type="button" class="ghost-btn" onclick="callCustomer()">📞 Call Customer</button>
             <button type="button" class="ghost-btn" onclick="advanceGps()">🛵 Advance GPS</button>
           </div>
 
@@ -88,6 +89,20 @@
       });
     }
 
+    function callCustomer() {
+      if (!activeOrd) return;
+      const { primary, backup } = CafeDemo.extractPhones(activeOrd);
+      const toast = document.getElementById('callCustomerToast');
+      const target = primary || backup;
+      if (!target) {
+        toast.style.display = 'block';
+        toast.textContent = `No customer phone listed on ${activeOrd.userName}'s order.`;
+        return;
+      }
+      toast.style.display = 'block';
+      toast.innerHTML = `Dialing <a href="tel:${target}" style="color:inherit; font-weight:800;">${target}</a>${backup && backup !== target ? ` • Backup: ${backup}` : ''}`;
+    }
+
     function completeDelivery() {
       if (!activeOrd || activeOrd.status !== 'ready') return;
       CafeDemo.setState(s => {
@@ -97,10 +112,15 @@
           o.paymentStatus = 'paid';
           o.driverStatus = 'delivered';
           o.riderProgress = 1.0;
+          if (!o.receiptSentTo) {
+            o.receiptSentTo = o.userEmail || (s.user && s.user.email) || 'customer@cafego.ph';
+            o.receiptSentAt = Date.now();
+          }
         }
         s.driver.todayEarnings = (s.driver.todayEarnings || 0) + 45;
         s.driver.completedTrips = (s.driver.completedTrips || 0) + 1;
         s.driver.activeOrderId = null;
+        s.driver.online = true;
         s.user.loyaltyStamps = Math.min(8, (s.user.loyaltyStamps || 0) + 1);
         return s;
       });

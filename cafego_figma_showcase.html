@@ -297,7 +297,8 @@
         <button type="button" class="role-tab active" onclick="manualNavUser('mobile_pages/menu.html', 2)">Menu</button>
         <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/cart.html', 3)">Cart</button>
         <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/order-tracking.html', 4)">Track</button>
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/profile.html', 5)">Profile</button>
+        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/orders.html', 5)">Orders</button>
+        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/profile.html', 6)">Profile</button>
       </div>
       <div class="device-bezel">
         <div class="device-viewport">
@@ -499,7 +500,7 @@
     const SCENES = [
       { start: 0, end: 5.5, label: '1 · Onboarding' },
       { start: 5.5, end: 13.0, label: '2 · Customize Drink' },
-      { start: 13.0, end: 21.5, label: '3 · Cart & Pay' },
+      { start: 13.0, end: 21.5, label: '3 · Checkout & Stripe' },
       { start: 21.5, end: 28.0, label: '4 · Kitchen KDS' },
       { start: 28.0, end: 36.5, label: '5 · Driver GPS' },
       { start: 36.5, end: 41.5, label: '6 · Rate & Receipt' },
@@ -520,9 +521,9 @@
 
       { id: 's2_cart', t: 13.2, phone: 'left', action: 'click', selector: 'a[href="cart.html"]', tabIdx: 3 },
       { id: 's2_chk', t: 14.9, phone: 'left', action: 'click', selector: 'a[href="checkout.html"]' },
-      { id: 's2_scroll', t: 16.4, phone: 'left', action: 'scroll', y: 380 },
+      { id: 's2_scroll', t: 16.4, phone: 'left', action: 'scroll', y: 420 },
       { id: 's2_place', t: 17.6, phone: 'left', action: 'click', selector: '#placeOrderBtn' },
-      { id: 's2_auth', t: 19.6, phone: 'left', action: 'click', selector: 'button.brand-btn', textMatch: 'Authorize Payment Now', tabIdx: 4 },
+      { id: 's2_auth', t: 19.6, phone: 'left', action: 'click', selector: '#stripePayCta', tabIdx: 4 },
 
       { id: 's3_prep', t: 22.0, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Start Preparing' },
       { id: 's3_ready', t: 25.0, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Mark as Ready' },
@@ -586,6 +587,10 @@
       } else {
         hostState.orders[0].status = 'completed';
         hostState.orders[0].rating = 5;
+        hostState.orders[0].payment = 'Stripe';
+        hostState.orders[0].paymentStatus = 'paid';
+        hostState.orders[0].receiptSentTo = hostState.user.email || 'customer@cafego.ph';
+        hostState.orders[0].receiptSentAt = Date.now();
         hostState._rev++;
         broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/order-receipt.html';
