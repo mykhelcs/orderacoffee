@@ -38,11 +38,11 @@ void main() async {
     debugPrint('NotificationService initialization error: $e');
   }
 
-  runApp(const ProviderScope(child: CoughfeeApp()));
+  runApp(const ProviderScope(child: CafeGoApp()));
 }
 
-class CoughfeeApp extends ConsumerWidget {
-  const CoughfeeApp({super.key});
+class CafeGoApp extends ConsumerWidget {
+  const CafeGoApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -125,8 +125,8 @@ void main() {
         'Maria Clara',
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'maria@coughfee.ph'),
-        'wrong@coughfee.ph',
+        find.widgetWithText(TextFormField, 'maria@cafego.ph'),
+        'wrong@cafego.ph',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, '9XX XXX XXXX'),
@@ -151,7 +151,7 @@ void main() {
 
       // 2. Arrived on /verify-email screen
       expect(find.text('Verify your email'), findsOneWidget);
-      expect(find.textContaining('wrong@coughfee.ph'), findsOneWidget);
+      expect(find.textContaining('wrong@cafego.ph'), findsOneWidget);
 
       // Verify NO on-screen code or auto-fill is displayed
       expect(find.textContaining('Preview code:'), findsNothing);
@@ -166,12 +166,12 @@ void main() {
       expect(find.text('Maria Clara'), findsOneWidget);
       expect(find.text('917 123 4567'), findsOneWidget);
       expect(find.text('secret123'), findsNWidgets(2)); // password & confirm password
-      expect(find.text('wrong@coughfee.ph'), findsNothing); // email cleared for re-entry
+      expect(find.text('wrong@cafego.ph'), findsNothing); // email cleared for re-entry
 
       // 5. Enter corrected email and submit
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'maria@coughfee.ph'),
-        'correct@coughfee.ph',
+        find.widgetWithText(TextFormField, 'maria@cafego.ph'),
+        'correct@cafego.ph',
       );
 
       await tester.ensureVisible(find.text('Sign up'));
@@ -180,7 +180,7 @@ void main() {
 
       // 6. Back on /verify-email with corrected email
       expect(find.text('Verify your email'), findsOneWidget);
-      expect(find.textContaining('correct@coughfee.ph'), findsOneWidget);
+      expect(find.textContaining('correct@cafego.ph'), findsOneWidget);
 
       // 7. Enter 6-digit code received via email
       await tester.enterText(find.byKey(const Key('otp_box_0')), '8');

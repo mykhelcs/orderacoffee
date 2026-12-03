@@ -161,7 +161,7 @@ class SmtpService {
   }
 
   String buildOtpSubject(String otpCode) =>
-      'Your COUGHFEE Verification Code: $otpCode';
+      'Your CafeGO Verification Code: $otpCode';
 
   String buildOtpPlainText(String otpCode) =>
       'Your 6-digit verification code is: $otpCode. It expires in 10 minutes.';
@@ -169,13 +169,13 @@ class SmtpService {
   String buildOtpHtml(String otpCode) => '''
         <div style="font-family: Arial, Helvetica, sans-serif; max-width: 520px; margin: 0 auto; padding: 28px; border: 1px solid #e3e6f0; border-radius: 16px; background-color: #ffffff;">
           <div style="text-align: center; margin-bottom: 20px;">
-            <h1 style="color: #2441FF; margin: 0; font-size: 26px; letter-spacing: -0.5px;">COUGHFEE</h1>
+            <h1 style="color: #2441FF; margin: 0; font-size: 26px; letter-spacing: -0.5px;">CafeGO</h1>
             <p style="color: #6A7188; font-size: 13px; margin: 4px 0 0 0;">Mobile Ordering & Specialty Coffee</p>
           </div>
           <hr style="border: none; border-top: 1px solid #f0f2f8; margin: 20px 0;" />
           <h2 style="color: #12182B; font-size: 18px; margin-top: 0;">Verify your account</h2>
           <p style="color: #6A7188; font-size: 14px; line-height: 1.5;">
-            Thank you for creating an account with COUGHFEE. Please use the 6-digit verification code below to verify your email address:
+            Thank you for creating an account with CafeGO. Please use the 6-digit verification code below to verify your email address:
           </p>
           <div style="margin: 24px 0; text-align: center;">
             <div style="display: inline-block; background-color: #F4F5FA; border: 1px solid #E3E6F0; border-radius: 12px; padding: 18px 36px; font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #2441FF;">

@@ -55,7 +55,7 @@ class SmtpConfig {
   /// The display sender name.
   static const String senderName = String.fromEnvironment(
     'SMTP_SENDER_NAME',
-    defaultValue: 'COUGHFEE',
+    defaultValue: 'CafeGO',
   );
 
   /// Returns true if compile-time SMTP credentials have been provided.
@@ -140,7 +140,7 @@ class SmtpConfig {
 
   static String get resolvedSenderName => senderName.trim().isNotEmpty
       ? senderName.trim()
-      : (_runtimeSenderName ?? 'COUGHFEE');
+      : (_runtimeSenderName ?? 'CafeGO');
 
   static String get resolvedReplyToEmail => replyToEmail.trim();
 

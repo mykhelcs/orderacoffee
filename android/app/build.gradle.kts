@@ -62,7 +62,7 @@ android {
         smtpField("SMTP_USERNAME", "")
         smtpField("SMTP_PASSWORD", "")
         smtpField("SMTP_SENDER_EMAIL", "")
-        smtpField("SMTP_SENDER_NAME", "COUGHFEE")
+        smtpField("SMTP_SENDER_NAME", "CafeGO")
     }
 
     buildTypes {

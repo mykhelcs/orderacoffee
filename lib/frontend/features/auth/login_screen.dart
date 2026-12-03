@@ -1074,7 +1074,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               filled: false,
                               fillColor: Colors.transparent,
                               hintText: isSignUpActive
-                                  ? 'maria@coughfee.ph'
+                                  ? 'maria@cafego.ph'
                                   : 'Email',
                               labelText: 'Email',
                               labelStyle: GoogleFonts.figtree(
