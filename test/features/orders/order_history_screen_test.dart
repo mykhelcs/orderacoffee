@@ -130,4 +130,136 @@ void main() {
     expect(find.byType(OrderCard), findsNWidgets(2));
     expect(find.text('Caffe Mocha'), findsNothing);
   });
+
+  testWidgets(
+      'Multi-item OrderCard places +2 more items below card container and expands inline on tap',
+      (tester) async {
+    final multiItemOrder = Order(
+      id: 'ord-multi-items',
+      userId: 'preview-cust-multi-1',
+      userName: 'Marco',
+      items: const [
+        OrderItem(itemId: 'moc', name: 'Mocha', qty: 1, unitPrice: 150.0),
+        OrderItem(itemId: 'ame', name: 'Americano', qty: 1, unitPrice: 120.0),
+        OrderItem(
+          itemId: 'mug',
+          name: 'Minimalist Ceramic Barista Mug',
+          qty: 1,
+          unitPrice: 320.0,
+        ),
+      ],
+      total: 590.0,
+      type: OrderType.delivery,
+      address: 'Savemore Market, Cebu',
+      payment: PaymentMethod.cash,
+      paymentStatus: PaymentStatus.unpaid,
+      status: OrderStatus.received,
+      createdAt: DateTime(2026, 12, 3, 9, 19),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _FixedAuthNotifier()),
+          activeOrdersStreamProvider('preview-cust-multi-1')
+              .overrideWith((_) => Stream.value([multiItemOrder])),
+          orderHistoryStreamProvider('preview-cust-multi-1')
+              .overrideWith((_) => Stream.value(const [])),
+          menuStreamProvider.overrideWith((_) => Stream.value(const [])),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: OrderHistoryScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Title inside card is cleanly "Mocha", without "+ 2 more" concatenated
+    expect(find.text('Mocha'), findsOneWidget);
+    expect(find.text('Mocha + 2 more'), findsNothing);
+
+    // Clickable "+ 2 more items" pill sits below the bordered card container
+    final morePill = find.byKey(const Key('order_more_items_ord-multi-items'));
+    expect(morePill, findsOneWidget);
+    expect(find.text('+ 2 more items'), findsOneWidget);
+    expect(find.text('1x Minimalist Ceramic Barista Mug'), findsNothing);
+
+    final cardBoxFinder = find.byKey(const Key('order_card_container_ord-multi-items'));
+    expect(cardBoxFinder, findsOneWidget);
+    final cardBottom = tester.getBottomLeft(cardBoxFinder).dy;
+    final pillTop = tester.getTopLeft(morePill).dy;
+    expect(pillTop, greaterThanOrEqualTo(cardBottom));
+
+    // Tapping expands extra items inline below the card
+    await tester.tap(morePill);
+    await tester.pumpAndSettle();
+    expect(find.text('1x Americano'), findsOneWidget);
+    expect(find.text('1x Minimalist Ceramic Barista Mug'), findsOneWidget);
+    expect(find.text('Show less'), findsOneWidget);
+  });
+
+  testWidgets(
+      'OrderHistoryScreen shows first 3 orders per section and "+2 more orders" below when 5 orders exist',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fivePastOrders = List.generate(
+      5,
+      (i) => Order(
+        id: 'past-$i',
+        userId: 'preview-cust-multi-1',
+        userName: 'Marco',
+        items: [
+          OrderItem(
+            itemId: 'esp-$i',
+            name: 'Coffee #$i',
+            qty: 1,
+            unitPrice: 120.0,
+          ),
+        ],
+        total: 120.0,
+        type: OrderType.pickup,
+        payment: PaymentMethod.stripe,
+        paymentStatus: PaymentStatus.paid,
+        status: OrderStatus.completed,
+        createdAt: DateTime(2026, 12, 1, 10 + i),
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _FixedAuthNotifier()),
+          activeOrdersStreamProvider('preview-cust-multi-1')
+              .overrideWith((_) => Stream.value(const [])),
+          orderHistoryStreamProvider('preview-cust-multi-1')
+              .overrideWith((_) => Stream.value(fivePastOrders)),
+          menuStreamProvider.overrideWith((_) => Stream.value(const [])),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: OrderHistoryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Initially only top 3 newest orders render ("Coffee #4", "#3", "#2")
+    expect(find.byType(OrderCard), findsNWidgets(3));
+    expect(find.text('+ 2 more orders'), findsOneWidget);
+    expect(find.text('Coffee #0'), findsNothing);
+
+    // Tapping "+ 2 more orders" reveals all 5 orders
+    await tester.tap(find.text('+ 2 more orders'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OrderCard), findsNWidgets(5));
+    expect(find.text('Coffee #0'), findsOneWidget);
+    expect(find.text('Show fewer orders'), findsOneWidget);
+  });
 }

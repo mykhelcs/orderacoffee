@@ -19,10 +19,13 @@ class MenuScreen extends ConsumerStatefulWidget {
 
 class _MenuScreenState extends ConsumerState<MenuScreen> {
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
+  final _fullMenuHeaderKey = GlobalKey();
 
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -39,6 +42,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
 
     final filter = ref.watch(menuFilterProvider);
     final items = ref.watch(filteredMenuProvider);
+    final paged = ref.watch(paginatedMenuProvider);
     final favorites =
         ref.watch(authProvider).profile?.favorites ?? const <String>[];
 
@@ -51,6 +55,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     ];
 
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       children: [
         // Luxury CafeGO Hero Banner
@@ -302,19 +307,26 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Barista Picks',
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: inkCol,
+              Expanded(
+                child: Text(
+                  'Barista Picks',
+                  style: GoogleFonts.playfairDisplay(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: inkCol,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Text(
-                'Handcrafted Favorites',
-                style: GoogleFonts.figtree(
-                  fontSize: 12,
-                  color: muteCol,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Handcrafted Favorites',
+                  style: GoogleFonts.figtree(
+                    fontSize: 12,
+                    color: muteCol,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -418,18 +430,25 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
 
         // Menu items section title
         Row(
+          key: _fullMenuHeaderKey,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              filter.category == 'All' ? 'Full Menu' : filter.category,
-              style: GoogleFonts.playfairDisplay(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: inkCol,
+            Flexible(
+              child: Text(
+                filter.category == 'All' ? 'Full Menu' : filter.category,
+                style: GoogleFonts.playfairDisplay(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: inkCol,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
+            const SizedBox(width: 8),
             Text(
-              '${items.length} items',
+              paged.totalItems > paged.pageSize
+                  ? 'Showing ${paged.startItemIndex}–${paged.endItemIndex} of ${paged.totalItems}'
+                  : '${paged.totalItems} items',
               style: GoogleFonts.figtree(
                 fontSize: 12,
                 color: muteCol,
@@ -440,7 +459,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         const SizedBox(height: 12),
 
         // Item list or Empty state
-        if (items.isEmpty)
+        if (paged.items.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 48),
             child: Column(
@@ -477,16 +496,212 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
               ],
             ),
           )
-        else
-          ...items.map(
+        else ...[
+          ...paged.items.map(
             (item) => ItemCard(
               item: item,
               isFavorite: favorites.contains(item.id),
               onTap: () => ItemDetailSheet.show(context, item),
             ),
           ),
+          if (paged.totalPages > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: _MenuPaginationBar(
+                paged: paged,
+                cardBg: cardBg,
+                lineCol: lineCol,
+                inkCol: inkCol,
+                muteCol: muteCol,
+                brandCol: brandCol,
+                onBrandCol: isDark
+                    ? AppColors.onBrandDark
+                    : AppColors.onBrandLight,
+                onPageSelected: (page) {
+                  ref.read(menuFilterProvider.notifier).setPage(page);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    final target = _fullMenuHeaderKey.currentContext;
+                    if (target != null) {
+                      Scrollable.ensureVisible(
+                        target,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        alignment: 0.05,
+                      );
+                    } else if (_scrollController.hasClients) {
+                      _scrollController.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  });
+                },
+              ),
+            ),
+        ],
         const SizedBox(height: 24),
       ],
+    );
+  }
+}
+
+class _MenuPaginationBar extends StatelessWidget {
+  const _MenuPaginationBar({
+    required this.paged,
+    required this.cardBg,
+    required this.lineCol,
+    required this.inkCol,
+    required this.muteCol,
+    required this.brandCol,
+    required this.onBrandCol,
+    required this.onPageSelected,
+  });
+
+  final PaginatedMenuPage paged;
+  final Color cardBg;
+  final Color lineCol;
+  final Color inkCol;
+  final Color muteCol;
+  final Color brandCol;
+  final Color onBrandCol;
+  final ValueChanged<int> onPageSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final canPrev = paged.currentPage > 1;
+    final canNext = paged.currentPage < paged.totalPages;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: lineCol),
+      ),
+      child: Column(
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _NavChip(
+                key: const Key('menu_page_prev'),
+                icon: Icons.chevron_left_rounded,
+                label: 'Prev',
+                enabled: canPrev,
+                lineCol: lineCol,
+                inkCol: inkCol,
+                muteCol: muteCol,
+                onTap: canPrev
+                    ? () => onPageSelected(paged.currentPage - 1)
+                    : null,
+              ),
+              for (int p = 1; p <= paged.totalPages; p++)
+                InkWell(
+                  key: Key('menu_page_$p'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: p == paged.currentPage ? null : () => onPageSelected(p),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p == paged.currentPage
+                          ? brandCol
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: p == paged.currentPage ? brandCol : lineCol,
+                      ),
+                    ),
+                    child: Text(
+                      '$p',
+                      style: GoogleFonts.figtree(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: p == paged.currentPage ? onBrandCol : inkCol,
+                      ),
+                    ),
+                  ),
+                ),
+              _NavChip(
+                key: const Key('menu_page_next'),
+                icon: Icons.chevron_right_rounded,
+                label: 'Next',
+                iconAfterLabel: true,
+                enabled: canNext,
+                lineCol: lineCol,
+                inkCol: inkCol,
+                muteCol: muteCol,
+                onTap: canNext
+                    ? () => onPageSelected(paged.currentPage + 1)
+                    : null,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NavChip extends StatelessWidget {
+  const _NavChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.lineCol,
+    required this.inkCol,
+    required this.muteCol,
+    this.iconAfterLabel = false,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final Color lineCol;
+  final Color inkCol;
+  final Color muteCol;
+  final bool iconAfterLabel;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = enabled ? inkCol : muteCol.withValues(alpha: 0.45);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: enabled ? lineCol : lineCol.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!iconAfterLabel) Icon(icon, size: 17, color: fg),
+            Text(
+              label,
+              style: GoogleFonts.figtree(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+            if (iconAfterLabel) Icon(icon, size: 17, color: fg),
+          ],
+        ),
+      ),
     );
   }
 }

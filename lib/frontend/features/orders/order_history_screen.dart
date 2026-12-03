@@ -23,7 +23,11 @@ class OrderHistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
+  static const int _kInitialVisibleOrders = 3;
+
   _OrderListFilter _filter = _OrderListFilter.all;
+  bool _showAllActive = false;
+  bool _showAllPast = false;
 
   List<Order> _sortedNewestFirst(List<Order> source) {
     final copy = [...source];
@@ -187,23 +191,17 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
         ),
         const SizedBox(height: 16),
         if (showActive && activeOrders.isNotEmpty) ...[
-          Text(
-            'Active Orders (${activeOrders.length})',
-            style: GoogleFonts.figtree(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: muteCol,
-            ),
+          ..._buildOrderSection(
+            title: 'Active Orders (${activeOrders.length})',
+            orders: activeOrders,
+            menuItems: menuItems,
+            showAll: _showAllActive,
+            onToggleShowAll: () =>
+                setState(() => _showAllActive = !_showAllActive),
+            inkCol: inkCol,
+            muteCol: muteCol,
+            cardBg: cardBg,
           ),
-          const SizedBox(height: 8),
-          ...activeOrders.map((order) {
-            return OrderCard(
-              order: order,
-              onTap: () => context.go('/order-receipt/${order.id}'),
-              onTrack: () => context.go('/order/${order.id}'),
-              onReorder: () => _handleReorder(order, menuItems),
-            );
-          }),
           const SizedBox(height: 10),
         ] else if (_filter == _OrderListFilter.active &&
             activeOrders.isEmpty) ...[
@@ -218,23 +216,16 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
           ),
         ],
         if (showPast && historyOrders.isNotEmpty) ...[
-          Text(
-            'Order History (${historyOrders.length})',
-            style: GoogleFonts.figtree(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: muteCol,
-            ),
+          ..._buildOrderSection(
+            title: 'Order History (${historyOrders.length})',
+            orders: historyOrders,
+            menuItems: menuItems,
+            showAll: _showAllPast,
+            onToggleShowAll: () => setState(() => _showAllPast = !_showAllPast),
+            inkCol: inkCol,
+            muteCol: muteCol,
+            cardBg: cardBg,
           ),
-          const SizedBox(height: 8),
-          ...historyOrders.map((order) {
-            return OrderCard(
-              order: order,
-              onTap: () => context.go('/order-receipt/${order.id}'),
-              onTrack: () => context.go('/order/${order.id}'),
-              onReorder: () => _handleReorder(order, menuItems),
-            );
-          }),
         ] else if (_filter == _OrderListFilter.past &&
             historyOrders.isEmpty) ...[
           Padding(
@@ -249,5 +240,70 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
         ],
       ],
     );
+  }
+
+  List<Widget> _buildOrderSection({
+    required String title,
+    required List<Order> orders,
+    required List menuItems,
+    required bool showAll,
+    required VoidCallback onToggleShowAll,
+    required Color inkCol,
+    required Color muteCol,
+    required Color cardBg,
+  }) {
+    final visibleOrders = showAll || orders.length <= _kInitialVisibleOrders
+        ? orders
+        : orders.take(_kInitialVisibleOrders).toList();
+    final hiddenCount = orders.length - visibleOrders.length;
+
+    return [
+      Text(
+        title,
+        style: GoogleFonts.figtree(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+          color: muteCol,
+        ),
+      ),
+      const SizedBox(height: 8),
+      ...visibleOrders.map((order) {
+        return OrderCard(
+          order: order,
+          onTap: () => context.go('/order-receipt/${order.id}'),
+          onTrack: () => context.go('/order/${order.id}'),
+          onReorder: () => _handleReorder(order, menuItems),
+        );
+      }),
+      if (orders.length > _kInitialVisibleOrders)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Center(
+            child: OutlinedButton.icon(
+              onPressed: onToggleShowAll,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: cardBg,
+                foregroundColor: inkCol,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: Icon(
+                showAll ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                size: 18,
+              ),
+              label: Text(
+                showAll
+                    ? 'Show fewer orders'
+                    : '+ $hiddenCount more ${hiddenCount == 1 ? 'order' : 'orders'}',
+                style: GoogleFonts.figtree(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 }

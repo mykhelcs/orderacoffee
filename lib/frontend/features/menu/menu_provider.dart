@@ -36,18 +36,26 @@ final allMenuStreamProvider = StreamProvider<List<MenuItem>>((ref) {
   }).handleError((_) => kDefaultMenuItems);
 });
 
-// ─── Filter State ────────────────────────────────────────────────────────────
+// ─── Filter & Pagination State ───────────────────────────────────────────────
+
+const int kMenuPageSize = 8;
 
 class MenuFilterState {
-  const MenuFilterState({this.category = 'All', this.query = ''});
+  const MenuFilterState({
+    this.category = 'All',
+    this.query = '',
+    this.page = 1,
+  });
 
   final String category;
   final String query;
+  final int page;
 
-  MenuFilterState copyWith({String? category, String? query}) {
+  MenuFilterState copyWith({String? category, String? query, int? page}) {
     return MenuFilterState(
       category: category ?? this.category,
       query: query ?? this.query,
+      page: page ?? this.page,
     );
   }
 
@@ -57,17 +65,24 @@ class MenuFilterState {
       other is MenuFilterState &&
           runtimeType == other.runtimeType &&
           category == other.category &&
-          query == other.query;
+          query == other.query &&
+          page == other.page;
 
   @override
-  int get hashCode => Object.hash(category, query);
+  int get hashCode => Object.hash(category, query, page);
 }
 
 class MenuFilterNotifier extends StateNotifier<MenuFilterState> {
   MenuFilterNotifier() : super(const MenuFilterState());
 
-  void setCategory(String cat) => state = state.copyWith(category: cat);
-  void setQuery(String q) => state = state.copyWith(query: q);
+  void setCategory(String cat) =>
+      state = state.copyWith(category: cat, page: 1);
+
+  void setQuery(String q) => state = state.copyWith(query: q, page: 1);
+
+  void setPage(int page) =>
+      state = state.copyWith(page: page < 1 ? 1 : page);
+
   void reset() => state = const MenuFilterState();
 }
 
@@ -75,7 +90,7 @@ final menuFilterProvider =
     StateNotifierProvider<MenuFilterNotifier, MenuFilterState>(
         (ref) => MenuFilterNotifier());
 
-// ─── Filtered List ───────────────────────────────────────────────────────────
+// ─── Filtered & Paginated Menu ───────────────────────────────────────────────
 
 final filteredMenuProvider = Provider<List<MenuItem>>((ref) {
   final menuAsync = ref.watch(menuStreamProvider);
@@ -105,4 +120,66 @@ final filteredMenuProvider = Provider<List<MenuItem>>((ref) {
         item.description.toLowerCase().contains(q);
     return catOk && qOk;
   }).toList();
+});
+
+class PaginatedMenuPage {
+  const PaginatedMenuPage({
+    required this.items,
+    required this.currentPage,
+    required this.totalPages,
+    required this.totalItems,
+    required this.pageSize,
+    required this.startItemIndex,
+    required this.endItemIndex,
+  });
+
+  final List<MenuItem> items;
+  final int currentPage;
+  final int totalPages;
+  final int totalItems;
+  final int pageSize;
+  final int startItemIndex;
+  final int endItemIndex;
+}
+
+/// Deterministically slices [source] into a 1-based page of size [pageSize].
+PaginatedMenuPage paginateMenuItems(
+  List<MenuItem> source, {
+  required int page,
+  int pageSize = kMenuPageSize,
+}) {
+  final safePageSize = pageSize < 1 ? kMenuPageSize : pageSize;
+  final totalItems = source.length;
+  if (totalItems == 0) {
+    return PaginatedMenuPage(
+      items: const <MenuItem>[],
+      currentPage: 1,
+      totalPages: 1,
+      totalItems: 0,
+      pageSize: safePageSize,
+      startItemIndex: 0,
+      endItemIndex: 0,
+    );
+  }
+
+  final totalPages = (totalItems + safePageSize - 1) ~/ safePageSize;
+  final currentPage = page.clamp(1, totalPages);
+  final startOffset = (currentPage - 1) * safePageSize;
+  final endOffset = (startOffset + safePageSize).clamp(0, totalItems);
+
+  return PaginatedMenuPage(
+    items: source.sublist(startOffset, endOffset),
+    currentPage: currentPage,
+    totalPages: totalPages,
+    totalItems: totalItems,
+    pageSize: safePageSize,
+    startItemIndex: startOffset + 1,
+    endItemIndex: endOffset,
+  );
+}
+
+final paginatedMenuProvider = Provider<PaginatedMenuPage>((ref) {
+  final filtered = ref.watch(filteredMenuProvider);
+  final page = ref.watch(menuFilterProvider.select((f) => f.page));
+  return paginateMenuItems(filtered, page: page);
 });
