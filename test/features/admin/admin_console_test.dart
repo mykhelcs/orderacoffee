@@ -433,5 +433,64 @@ void main() {
       final updated = await orderRepo.getOrder(orderId);
       expect(updated.paymentStatus, PaymentStatus.paid);
     });
+
+    testWidgets('Admin enforces Out for delivery before Completed on delivery orders and avoids duplicate Mark Paid buttons', (tester) async {
+      final readyDelivery = Order(
+        id: 'ORD-ADM-DEL-1',
+        userId: 'cust_d',
+        userName: 'Delivery Customer',
+        items: const [
+          OrderItem(
+            itemId: 'latte',
+            name: 'Spanish Latte',
+            unitPrice: 170.0,
+            qty: 1,
+          ),
+        ],
+        subtotal: 170.0,
+        deliveryFee: 45.0,
+        total: 215.0,
+        type: OrderType.delivery,
+        address: 'Cebu IT Park',
+        status: OrderStatus.ready,
+        payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.pending,
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            menuStreamProvider.overrideWith((ref) => Stream.value(testMenuItems)),
+            allMenuStreamProvider.overrideWith((ref) => Stream.value(testMenuItems)),
+            liveQueueStreamProvider.overrideWith((ref) => Stream.value([readyDelivery])),
+            allOrdersStreamProvider.overrideWith((ref) => Stream.value([readyDelivery])),
+            allUsersStreamProvider.overrideWith((ref) => Stream.value(const [
+                  UserProfile(
+                    uid: 'drv-1',
+                    name: 'Driver One',
+                    email: 'driver@cafego.ph',
+                    phone: '+63912345603',
+                    role: 'driver',
+                  ),
+                ])),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: AdminScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Delivery in Ready offers Mark as out for delivery (NOT Mark as completed)
+      expect(find.text('Mark as out for delivery'), findsOneWidget);
+      expect(find.text('Mark as completed'), findsNothing);
+
+      // Open details modal -> only 1 Mark Payment Paid button
+      await tester.tap(find.text('Delivery Customer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mark Payment Paid'), findsOneWidget);
+      expect(find.text('Mark Payment as Paid'), findsNothing);
+    });
   });
 }

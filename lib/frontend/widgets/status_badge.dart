@@ -20,7 +20,7 @@ class StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final text = customLabel ?? kOrderLabels[status.name] ?? status.name;
+    final text = customLabel ?? kOrderLabels[status.value] ?? status.value;
 
     final (Color bg, Color fg, Color? borderCol) = switch (status) {
       OrderStatus.cancelled => (
@@ -47,6 +47,11 @@ class StatusBadge extends StatelessWidget {
           AppColors.ok.withValues(alpha: 0.16),
           isDark ? const Color(0xFF81C784) : AppColors.ok,
           AppColors.ok.withValues(alpha: 0.4),
+        ),
+      OrderStatus.outForDelivery => (
+          const Color(0xFF0284C7).withValues(alpha: 0.16),
+          isDark ? const Color(0xFF7DD3FC) : const Color(0xFF0369A1),
+          const Color(0xFF0284C7).withValues(alpha: 0.4),
         ),
       OrderStatus.completed => (
           (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),

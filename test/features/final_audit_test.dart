@@ -65,7 +65,11 @@ class _FailingAdvanceOrderRepository extends OrderRepository {
   Stream<List<Order>> liveQueue() => Stream.value(_orders);
 
   @override
-  Future<void> advanceStatus(String id, OrderStatus next) async {
+  Future<void> advanceStatus(
+    String id,
+    OrderStatus next, {
+    bool byDriver = false,
+  }) async {
     throw const PermissionFailure('Insufficient permissions');
   }
 }
@@ -239,7 +243,7 @@ void main() {
         ProviderScope(
           overrides: [
             authProvider.overrideWith((ref) => _FakeAuthNotifier(driver)),
-            allOrdersStreamProvider.overrideWith((ref) => Stream.value([preparingOrder])),
+            deliveryOrdersStreamProvider.overrideWith((ref) => Stream.value([preparingOrder])),
           ],
           child: const MaterialApp(home: DriverScreen()),
         ),

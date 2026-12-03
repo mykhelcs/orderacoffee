@@ -44,19 +44,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     super.dispose();
   }
 
-  OrderStatus? _getNextStatus(OrderStatus current) {
-    switch (current) {
-      case OrderStatus.received:
-        return OrderStatus.preparing;
-      case OrderStatus.preparing:
-        return OrderStatus.ready;
-      case OrderStatus.ready:
-        return OrderStatus.completed;
-      default:
-        return null;
-    }
-  }
-
   void _showMenuItemEditor({MenuItem? existing}) {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final priceCtrl = TextEditingController(
@@ -597,7 +584,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final query = _orderSearchController.text.trim().toLowerCase();
     final filteredOrders = allOrders.where((order) {
       if (_orderStatusFilter != 'All' &&
-          order.status.name.toLowerCase() != _orderStatusFilter.toLowerCase()) {
+          order.status != OrderStatus.fromString(_orderStatusFilter)) {
         return false;
       }
       if (query.isNotEmpty) {
@@ -608,7 +595,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       return true;
     }).toList();
 
-    const statusOptions = ['All', 'Received', 'Preparing', 'Ready', 'Completed', 'Cancelled'];
+    const statusOptions = [
+      'All',
+      'Received',
+      'Preparing',
+      'Ready',
+      'Out for delivery',
+      'Completed',
+      'Cancelled',
+    ];
 
     return Column(
       children: [
@@ -654,7 +649,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               final isSel = _orderStatusFilter == st;
               final count = st == 'All'
                   ? allOrders.length
-                  : allOrders.where((o) => o.status.name.toLowerCase() == st.toLowerCase()).length;
+                  : allOrders
+                      .where((o) => o.status == OrderStatus.fromString(st))
+                      .length;
 
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -709,7 +706,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   itemCount: filteredOrders.length,
                   itemBuilder: (context, index) {
                     final order = filteredOrders[index];
-                    final nextStatus = _getNextStatus(order.status);
+                    final nextStatus = order.nextWorkflowStatus;
 
                     return OrderCard(
                       order: order,
@@ -745,7 +742,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               try {
                                 await ref.read(adminProvider).advanceOrder(order.id, nextStatus);
                                 if (context.mounted) {
-                                  final label = kOrderLabels[nextStatus.name] ?? nextStatus.name;
+                                  final label = kOrderLabels[nextStatus.value] ??
+                                      nextStatus.value;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(content: Text('Order ${order.id} is now ${label.toLowerCase()}')),
                                   );
@@ -777,7 +775,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               }
                             }
                           : null,
-                      onUpdateRiderGps: (order.type == OrderType.delivery && order.status == OrderStatus.ready)
+                      onUpdateRiderGps: (order.type == OrderType.delivery &&
+                              (order.status == OrderStatus.ready ||
+                                  order.status == OrderStatus.outForDelivery))
                           ? () async {
                               await ref.read(adminProvider).advanceRiderGps(order);
                               if (context.mounted) {
@@ -1366,6 +1366,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           ...users.map((user) {
             final isAdmin = user.role == 'admin';
             final isStaff = user.role == 'staff';
+            final isDriver = user.role == 'driver';
 
             Color badgeBg;
             Color badgeText;
@@ -1375,6 +1376,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             } else if (isStaff) {
               badgeBg = Colors.blue.withValues(alpha: 0.2);
               badgeText = Colors.blueAccent;
+            } else if (isDriver) {
+              badgeBg = AppColors.ok.withValues(alpha: 0.16);
+              badgeText = AppColors.ok;
             } else {
               badgeBg = Colors.grey.withValues(alpha: 0.2);
               badgeText = muteCol;

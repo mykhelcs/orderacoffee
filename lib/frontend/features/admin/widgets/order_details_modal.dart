@@ -44,19 +44,6 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
     _currentOrder = widget.order;
   }
 
-  OrderStatus? _getNextStatus(OrderStatus current) {
-    switch (current) {
-      case OrderStatus.received:
-        return OrderStatus.preparing;
-      case OrderStatus.preparing:
-        return OrderStatus.ready;
-      case OrderStatus.ready:
-        return OrderStatus.completed;
-      default:
-        return null;
-    }
-  }
-
   void _showDriverAssignmentDialog(List<UserProfile> drivers) {
     showDialog<void>(
       context: context,
@@ -147,7 +134,7 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
     final activeOrder = liveOrder ?? _currentOrder;
     _currentOrder = activeOrder;
 
-    final nextStatus = _getNextStatus(activeOrder.status);
+    final nextStatus = activeOrder.nextWorkflowStatus;
     final dateStr = activeOrder.createdAt != null
         ? DateFormat('MMMM d, y • h:mm a').format(activeOrder.createdAt!)
         : 'Recently placed';
@@ -513,33 +500,6 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                       if (_currentOrder.paymentStatus != PaymentStatus.paid &&
                           _currentOrder.status != OrderStatus.cancelled) ...[
                         GhostButton(
-                          label: 'Mark Payment as Paid',
-                          icon: Icons.payments_outlined,
-                          onPressed: () async {
-                            await ref
-                                .read(adminProvider)
-                                .markOrderPaid(_currentOrder.id);
-                            if (mounted) {
-                              setState(() {
-                                _currentOrder = _currentOrder.copyWith(
-                                  paymentStatus: PaymentStatus.paid,
-                                );
-                              });
-                            }
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Order payment marked as PAID'),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      if (_currentOrder.paymentStatus != PaymentStatus.paid &&
-                          _currentOrder.status != OrderStatus.cancelled) ...[
-                        GhostButton(
                           label: 'Mark Payment Paid',
                           icon: Icons.payments_outlined,
                           onPressed: () async {
@@ -574,7 +534,7 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                       ],
                       if (nextStatus != null)
                         BrandButton(
-                          label: 'Advance to ${kOrderLabels[nextStatus.name] ?? nextStatus.name}',
+                          label: 'Advance to ${kOrderLabels[nextStatus.value] ?? nextStatus.value}',
                           onPressed: () async {
                             try {
                               await ref.read(adminProvider).advanceOrder(_currentOrder.id, nextStatus);
@@ -590,7 +550,11 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                               }
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Order advanced to ${nextStatus.name}')),
+                                  SnackBar(
+                                    content: Text(
+                                      'Order advanced to ${nextStatus.value}',
+                                    ),
+                                  ),
                                 );
                               }
                             } catch (e) {
@@ -606,7 +570,9 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                       Row(
                         children: [
                           if (_currentOrder.type == OrderType.delivery &&
-                              _currentOrder.status == OrderStatus.ready) ...[
+                              (_currentOrder.status == OrderStatus.ready ||
+                                  _currentOrder.status ==
+                                      OrderStatus.outForDelivery)) ...[
                             Expanded(
                               child: GhostButton(
                                 label: 'Advance GPS',

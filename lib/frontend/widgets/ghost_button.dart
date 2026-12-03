@@ -43,12 +43,16 @@ class GhostButton extends StatelessWidget {
                 Icon(icon, size: 16, color: ink),
                 const SizedBox(width: 6),
               ],
-              Text(
-                label,
-                style: GoogleFonts.figtree(
-                  color: ink,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.figtree(
+                    color: ink,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],

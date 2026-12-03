@@ -85,7 +85,7 @@ void main() {
       return ProviderScope(
         overrides: [
           authProvider.overrideWith((ref) => FakeAuthNotifier(testDriver)),
-          allOrdersStreamProvider.overrideWith((ref) => Stream.value(orders ?? readyOrders)),
+          deliveryOrdersStreamProvider.overrideWith((ref) => Stream.value(orders ?? readyOrders)),
         ],
         child: const MaterialApp(
           home: DriverScreen(),
@@ -112,14 +112,54 @@ void main() {
     });
 
     testWidgets('Tapping Accept Delivery switches to Active Delivery in progress', (tester) async {
-      await tester.pumpWidget(createDriverTestWidget());
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final userRepo = UserRepository(firestore: fakeFs);
+      final authRepo = AuthRepository(
+        auth: MockFirebaseAuth(),
+        firestore: fakeFs,
+      );
+      await userRepo.createProfile(testDriver);
+      final orderId = await orderRepo.placeOrder(const OrderDraft(
+        userId: 'cust_9',
+        userName: 'Pia Wurtzbach',
+        items: [
+          OrderItem(
+            itemId: 'item_cold_brew',
+            name: 'Signature Cold Brew',
+            unitPrice: 160.0,
+            qty: 2,
+          ),
+        ],
+        subtotal: 320.0,
+        deliveryFee: 45.0,
+        type: OrderType.delivery,
+        address: 'Cebu IT Park Unit 401',
+        payment: PaymentMethod.cash,
+      ));
+      await orderRepo.advanceStatus(orderId, OrderStatus.preparing);
+      await orderRepo.advanceStatus(orderId, OrderStatus.ready);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            userRepositoryProvider.overrideWithValue(userRepo),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            authProvider.overrideWith((ref) => FakeAuthNotifier(testDriver)),
+          ],
+          child: const MaterialApp(
+            home: DriverScreen(),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Tap Accept Delivery
       await tester.tap(find.text('Accept Delivery'));
       await tester.pumpAndSettle();
 
-      // Active view verification
+      // Active view verification (order transitioned ready -> out_for_delivery)
       expect(find.text('ACTIVE DELIVERY IN PROGRESS'), findsOneWidget);
       expect(find.textContaining('Cebu IT Park Unit 401'), findsWidgets);
       expect(find.text('Call Customer'), findsOneWidget);
@@ -163,7 +203,9 @@ void main() {
         driverId: testDriver.uid,
         driverName: testDriver.name,
       );
-      await orderRepo.advanceStatus(orderId, OrderStatus.completed);
+      final assignedOrder = await orderRepo.getOrder(orderId);
+      expect(assignedOrder.status, OrderStatus.outForDelivery);
+      await orderRepo.advanceStatus(orderId, OrderStatus.completed, byDriver: true);
 
       final container = ProviderContainer(
         overrides: [
@@ -235,7 +277,7 @@ void main() {
         ProviderScope(
           overrides: [
             authProvider.overrideWith((ref) => FakeAuthNotifier(offlineDriver)),
-            allOrdersStreamProvider.overrideWith((ref) => Stream.value(const [])),
+            deliveryOrdersStreamProvider.overrideWith((ref) => Stream.value(const [])),
           ],
           child: const MaterialApp(home: DriverScreen()),
         ),

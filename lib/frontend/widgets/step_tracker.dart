@@ -10,25 +10,36 @@ class StepTracker extends StatelessWidget {
   const StepTracker({
     super.key,
     required this.status,
+    this.isDelivery = false,
   });
 
   final OrderStatus status;
+  final bool isDelivery;
 
-  static const List<OrderStatus> _trackedSteps = [
+  static const List<OrderStatus> _pickupSteps = [
     OrderStatus.received,
     OrderStatus.preparing,
     OrderStatus.ready,
     OrderStatus.completed,
   ];
 
+  static const List<OrderStatus> _deliverySteps = [
+    OrderStatus.received,
+    OrderStatus.preparing,
+    OrderStatus.ready,
+    OrderStatus.outForDelivery,
+    OrderStatus.completed,
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final currentIndex = _trackedSteps.indexOf(status);
+    final steps = isDelivery ? _deliverySteps : _pickupSteps;
+    final currentIndex = steps.indexOf(status);
 
     return Column(
-      children: List.generate(_trackedSteps.length, (index) {
-        final step = _trackedSteps[index];
-        final label = kOrderLabels[step.name] ?? step.name;
+      children: List.generate(steps.length, (index) {
+        final step = steps[index];
+        final label = kOrderLabels[step.value] ?? step.value;
 
         StepState stepState;
         if (status == OrderStatus.completed) {
@@ -43,7 +54,7 @@ class StepTracker extends StatelessWidget {
           stepState = StepState.future;
         }
 
-        final isLast = index == _trackedSteps.length - 1;
+        final isLast = index == steps.length - 1;
 
         return StepItemWidget(
           label: label,

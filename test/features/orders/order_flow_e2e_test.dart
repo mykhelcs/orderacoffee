@@ -244,7 +244,7 @@ void main() {
         expect(find.text('Confirmed'), findsOneWidget);
         expect(find.text('Cancel Order'), findsOneWidget);
 
-        // ─── STEP 2: Staff KDS must confirm payment before preparing ──────
+        // ─── STEP 2: Staff KDS can immediately prepare COD Delivery ───────
         authNotifier.switchProfile(staff);
         router.go('/staff');
         await tester.pumpAndSettle();
@@ -253,25 +253,9 @@ void main() {
         expect(find.text('Elena Gilbert'), findsOneWidget);
         expect(find.text('1x Spanish Latte'), findsOneWidget);
         expect(find.text('Note: Less sweet'), findsOneWidget);
-        expect(
-          find.text('Awaiting Payment — Confirm payment before preparing'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Collect ₱ 410 on delivery'), findsOneWidget);
 
-        // Cannot prepare while unpaid
-        await tester.tap(find.text('Start Preparing'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.textContaining('Cannot prepare unpaid order'), findsOneWidget);
-        expect((await orderRepo.getOrder(currentOrderId)).status, OrderStatus.received);
-
-        // Confirm payment via Cashier drawer
-        await tester.tap(find.text('Receive Cash'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Confirm Cash Receipt'));
-        await tester.pumpAndSettle();
-
-        // Now Staff starts preparing
+        // COD delivery order can start preparing right away without counter prepayment
         await tester.tap(find.text('Start Preparing'));
         await tester.pumpAndSettle();
 
@@ -294,7 +278,7 @@ void main() {
         var liveOrder = await orderRepo.getOrder(currentOrderId);
         expect(liveOrder.status, OrderStatus.ready);
 
-        // ─── STEP 3: Driver accepts ready delivery, updates GPS & completes ─
+        // ─── STEP 3: Driver accepts ready delivery (out_for_delivery), updates GPS & collects COD ─
         authNotifier.switchProfile(driver);
         router.go('/driver');
         await tester.pumpAndSettle();
@@ -305,11 +289,14 @@ void main() {
         await tester.tap(find.text('Accept Delivery'));
         await tester.pumpAndSettle();
 
+        liveOrder = await orderRepo.getOrder(currentOrderId);
+        expect(liveOrder.status, OrderStatus.outForDelivery);
+
         expect(find.text('ACTIVE DELIVERY IN PROGRESS'), findsOneWidget);
         await tester.tap(find.text('Advance GPS'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Complete Delivery'));
+        await tester.tap(find.textContaining('Complete & Collect'));
         await tester.pumpAndSettle();
 
         // Real OrderRepository stream updates Driver trips & earnings immediately
@@ -318,19 +305,23 @@ void main() {
 
         liveOrder = await orderRepo.getOrder(currentOrderId);
         expect(liveOrder.status, OrderStatus.completed);
+        expect(liveOrder.driverStatus, 'delivered');
         expect(liveOrder.paymentStatus, PaymentStatus.paid);
-        expect(liveOrder.stampEarned, isTrue);
+        expect(liveOrder.paidAt, isNotNull);
+        expect(liveOrder.stampEarned, isFalse);
 
-        // Customer earned 1 stamp ONLY after order completion (2 -> 3)
-        final custDoc = await fakeFs.collection('users').doc(customer.uid).get();
-        expect(custDoc.data()?['stamps'], 3);
-
-        // ─── STEP 4: Customer views completed tracking, rates & checks receipt
+        // ─── STEP 4: Customer views completed tracking, claims stamp, rates & checks receipt
         authNotifier.switchProfile(customer);
         router.go('/order/$currentOrderId');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
+
+        // Customer claimed +1 stamp upon viewing completed delivery (2 -> 3)
+        liveOrder = await orderRepo.getOrder(currentOrderId);
+        expect(liveOrder.stampEarned, isTrue);
+        final custDoc = await fakeFs.collection('users').doc(customer.uid).get();
+        expect(custDoc.data()?['stamps'], 3);
 
         // Rating bottom sheet auto-opens on completed order
         expect(find.text('How was your order?'), findsOneWidget);

@@ -9,7 +9,7 @@ import 'brand_button.dart';
 import 'ghost_button.dart';
 import 'status_badge.dart';
 
-class OrderCard extends StatelessWidget {
+class OrderCard extends StatefulWidget {
   const OrderCard({
     super.key,
     required this.order,
@@ -33,40 +33,65 @@ class OrderCard extends StatelessWidget {
   final VoidCallback? onUpdateRiderGps;
   final bool isStaffView;
 
+  @override
+  State<OrderCard> createState() => _OrderCardState();
+}
+
+class _OrderCardState extends State<OrderCard> {
+  bool _itemsExpanded = false;
+
   String _itemsSummary() {
+    final order = widget.order;
+    if (!widget.isStaffView) {
+      if (order.items.isEmpty) return '';
+      final first = order.items.first;
+      return '${first.qty}x ${first.name}';
+    }
     return order.items.map((i) {
-      if (!isStaffView) return '${i.qty}x ${i.name}';
       final custom = i.customizationSummary;
       final noteStr = i.note.isNotEmpty ? ' [Note: ${i.note}]' : '';
       return custom.isNotEmpty
           ? '${i.qty}x ${i.name} ($custom)$noteStr'
           : '${i.qty}x ${i.name}$noteStr';
-    }).join(isStaffView ? '\n' : ', ');
+    }).join('\n');
   }
 
-  String? _nextStatusLabel() {
-    switch (order.status) {
-      case OrderStatus.received:
-        return 'preparing';
-      case OrderStatus.preparing:
-        return 'ready';
-      case OrderStatus.ready:
-        return 'completed';
-      default:
-        return null;
-    }
-  }
+  String? _nextStatusValue() => widget.order.nextWorkflowStatus?.value;
 
-  int get _activeStepIndex => switch (order.status) {
+  int get _activeStepIndex {
+    final order = widget.order;
+    if (order.type == OrderType.delivery) {
+      return switch (order.status) {
         OrderStatus.received => 0,
         OrderStatus.preparing => 1,
         OrderStatus.ready => 2,
-        OrderStatus.completed => 3,
+        OrderStatus.outForDelivery => 3,
+        OrderStatus.completed => 4,
         OrderStatus.cancelled => -1,
       };
+    }
+    return switch (order.status) {
+      OrderStatus.received => 0,
+      OrderStatus.preparing => 1,
+      OrderStatus.ready => 2,
+      OrderStatus.outForDelivery => 2,
+      OrderStatus.completed => 3,
+      OrderStatus.cancelled => -1,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
+    final order = widget.order;
+    final isStaffView = widget.isStaffView;
+    final onAdvance = widget.onAdvance;
+    final onMarkPaid = widget.onMarkPaid;
+    final onCancel = widget.onCancel;
+    final onUpdateRiderGps = widget.onUpdateRiderGps;
+    final onTrack = widget.onTrack;
+    final onReorder = widget.onReorder;
+    final onTap = widget.onTap;
+
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -86,7 +111,7 @@ class OrderCard extends StatelessWidget {
         'Pickup • ${order.pickupTime ?? 'ASAP'}',
     };
 
-    final nextLabel = _nextStatusLabel();
+    final nextLabel = _nextStatusValue();
     final isPendingPayment = order.status == OrderStatus.received &&
         order.paymentStatus != PaymentStatus.paid;
     final formattedDate = order.createdAt != null
@@ -94,10 +119,13 @@ class OrderCard extends StatelessWidget {
         : null;
     final isActive = order.status == OrderStatus.received ||
         order.status == OrderStatus.preparing ||
-        order.status == OrderStatus.ready;
+        order.status == OrderStatus.ready ||
+        order.status == OrderStatus.outForDelivery;
+    final showBelowMore = !isStaffView && order.extraItemCount > 0;
 
     final cardContent = Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      key: Key('order_card_container_${order.id}'),
+      margin: showBelowMore ? EdgeInsets.zero : const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: cardBg,
@@ -156,11 +184,11 @@ class OrderCard extends StatelessWidget {
                 ),
               ),
             ],
-            if (nextLabel != null && onAdvance != null) ...[
+              if (nextLabel != null && onAdvance != null) ...[
               const SizedBox(height: 12),
               BrandButton(
                 label:
-                    'Mark as ${kOrderLabels[nextLabel]?.toLowerCase() ?? nextLabel}',
+                    'Mark as ${(kOrderLabels[nextLabel] ?? nextLabel).toLowerCase()}',
                 onPressed: onAdvance,
               ),
             ],
@@ -170,7 +198,8 @@ class OrderCard extends StatelessWidget {
                 (onCancel != null && order.status == OrderStatus.received) ||
                 (onUpdateRiderGps != null &&
                     order.type == OrderType.delivery &&
-                    order.status == OrderStatus.ready)) ...[
+                    (order.status == OrderStatus.ready ||
+                        order.status == OrderStatus.outForDelivery))) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -191,7 +220,8 @@ class OrderCard extends StatelessWidget {
                     ),
                   if (onUpdateRiderGps != null &&
                       order.type == OrderType.delivery &&
-                      order.status == OrderStatus.ready)
+                      (order.status == OrderStatus.ready ||
+                          order.status == OrderStatus.outForDelivery))
                     GhostButton(
                       label: 'Advance Rider GPS',
                       icon: Icons.delivery_dining_rounded,
@@ -248,9 +278,9 @@ class OrderCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            // Customer Tier 1: Order Title in Serif Display Font
+            // Customer Tier 1: Clean Primary Item Title (without inline "+ N more")
             Text(
-              order.productTitle,
+              order.primaryItemTitle,
               style: GoogleFonts.playfairDisplay(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
@@ -285,7 +315,10 @@ class OrderCard extends StatelessWidget {
             ),
             if (isActive) ...[
               const SizedBox(height: 10),
-              _CompactStepStrip(activeIndex: _activeStepIndex),
+              _CompactStepStrip(
+                activeIndex: _activeStepIndex,
+                isDelivery: order.type == OrderType.delivery,
+              ),
             ],
             const SizedBox(height: 12),
             Divider(height: 1, color: lineCol),
@@ -339,37 +372,190 @@ class OrderCard extends StatelessWidget {
       ),
     );
 
-    if (onTap != null) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: cardContent,
-      );
+    final interactiveCard = onTap != null
+        ? InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: cardContent,
+          )
+        : cardContent;
+
+    if (!showBelowMore) {
+      return interactiveCard;
     }
 
-    return cardContent;
+    final extraItems = order.items.skip(1).toList();
+    final extraCount = order.extraItemCount;
+    final moreLabel =
+        '+ $extraCount more ${extraCount == 1 ? 'item' : 'items'}';
+    final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          interactiveCard,
+          const SizedBox(height: 6),
+          if (_itemsExpanded)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: pillBg.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: lineCol),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final item in extraItems) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${item.qty}x ${item.name}',
+                            style: GoogleFonts.figtree(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: inkCol,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          peso(item.total),
+                          style: GoogleFonts.figtree(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: muteCol,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (item.customizationSummary.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          item.customizationSummary,
+                          style: GoogleFonts.figtree(
+                            fontSize: 11.5,
+                            color: muteCol,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                  ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: InkWell(
+                      key: Key('order_more_items_${order.id}'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () =>
+                          setState(() => _itemsExpanded = !_itemsExpanded),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Show less',
+                              style: GoogleFonts.figtree(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: brandCol,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(
+                              Icons.keyboard_arrow_up_rounded,
+                              size: 16,
+                              color: brandCol,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Align(
+              alignment: Alignment.centerRight,
+              child: InkWell(
+                key: Key('order_more_items_${order.id}'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => _itemsExpanded = !_itemsExpanded),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pillBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: lineCol),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        moreLabel,
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: brandCol,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: brandCol,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
 class _CompactStepStrip extends StatelessWidget {
-  const _CompactStepStrip({required this.activeIndex});
+  const _CompactStepStrip({
+    required this.activeIndex,
+    this.isDelivery = false,
+  });
 
   final int activeIndex;
+  final bool isDelivery;
 
-  static const _labels = ['Received', 'Preparing', 'Ready', 'Done'];
+  static const _pickupLabels = ['Received', 'Preparing', 'Ready', 'Done'];
+  static const _deliveryLabels = [
+    'Received',
+    'Preparing',
+    'Ready',
+    'On Way',
+    'Done',
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final labels = isDelivery ? _deliveryLabels : _pickupLabels;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final activeCol = isDark ? AppColors.brandDark : AppColors.brandLight;
     final inactiveCol = isDark ? AppColors.lineDark : AppColors.lineLight;
 
     return Row(
-      children: List.generate(_labels.length, (idx) {
+      children: List.generate(labels.length, (idx) {
         final reached = idx <= activeIndex;
         return Expanded(
           child: Padding(
-            padding: EdgeInsets.only(right: idx == _labels.length - 1 ? 0 : 6),
+            padding: EdgeInsets.only(right: idx == labels.length - 1 ? 0 : 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -381,14 +567,18 @@ class _CompactStepStrip extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  _labels[idx],
-                  style: GoogleFonts.figtree(
-                    fontSize: 10.5,
-                    fontWeight: reached ? FontWeight.w700 : FontWeight.w500,
-                    color: reached
-                        ? activeCol
-                        : (isDark ? AppColors.muteDark : AppColors.muteLight),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    labels[idx],
+                    style: GoogleFonts.figtree(
+                      fontSize: 10.5,
+                      fontWeight: reached ? FontWeight.w700 : FontWeight.w500,
+                      color: reached
+                          ? activeCol
+                          : (isDark ? AppColors.muteDark : AppColors.muteLight),
+                    ),
                   ),
                 ),
               ],

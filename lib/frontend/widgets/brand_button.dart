@@ -41,8 +41,8 @@ class BrandButton extends StatelessWidget {
           onTap: isEnabled ? onPressed : null,
           borderRadius: BorderRadius.circular(14),
           child: Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             child: isLoading
                 ? Center(
                     child: SizedBox(
@@ -59,15 +59,20 @@ class BrandButton extends StatelessWidget {
                         ? MainAxisAlignment.spaceBetween
                         : MainAxisAlignment.center,
                     children: [
-                      Text(
-                        label,
-                        style: GoogleFonts.figtree(
-                          color: fg,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.figtree(
+                            color: fg,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      if (trailing != null)
+                      if (trailing != null) ...[
+                        const SizedBox(width: 8),
                         Text(
                           trailing!,
                           style: GoogleFonts.figtree(
@@ -76,6 +81,7 @@ class BrandButton extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                      ],
                     ],
                   ),
           ),

@@ -322,7 +322,11 @@ class AdminOrderStatusDistributionChart extends StatelessWidget {
 
     final receivedCount = orders.where((o) => o.status == OrderStatus.received).length;
     final preparingCount = orders.where((o) => o.status == OrderStatus.preparing).length;
-    final readyCount = orders.where((o) => o.status == OrderStatus.ready).length;
+    final readyCount = orders
+        .where((o) =>
+            o.status == OrderStatus.ready ||
+            o.status == OrderStatus.outForDelivery)
+        .length;
     final completedCount = orders.where((o) => o.status == OrderStatus.completed).length;
     final cancelledCount = orders.where((o) => o.status == OrderStatus.cancelled).length;
 

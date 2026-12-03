@@ -96,6 +96,7 @@ void main() {
       );
 
       // Tapping Start Preparing on unpaid order warns and does not start preparing
+      await tester.ensureVisible(find.text('Start Preparing'));
       await tester.tap(find.text('Start Preparing'));
       await tester.pump();
       expect(
@@ -174,6 +175,97 @@ void main() {
       expect(find.text('Awaiting Rider Pickup'), findsOneWidget);
       expect(find.text('Mark as Handed Off'), findsNothing);
       expect(find.text('Cancel'), findsOneWidget);
+    });
+
+    testWidgets('Renders compact mobile viewport (360x640, 1.25x text scale) without RenderFlex overflow and allows COD Delivery prep', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final overflowErrors = <FlutterErrorDetails>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('RenderFlex overflowed')) {
+          overflowErrors.add(details);
+        }
+        originalOnError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = originalOnError);
+
+      final codDeliveryReceived = Order(
+        id: 'ORD-COD-1',
+        userId: 'cust_cod',
+        userName: 'Maria Concepcion Dela Cruz',
+        items: const [
+          OrderItem(itemId: 'latte', name: 'Spanish Latte', qty: 2, unitPrice: 170),
+        ],
+        total: 385,
+        type: OrderType.delivery,
+        address: 'Avida Towers Riala Cebu',
+        status: OrderStatus.received,
+        payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.pending,
+        createdAt: DateTime.now().subtract(const Duration(minutes: 2)),
+      );
+      final dineInUnpaid = Order(
+        id: 'ORD-DINE-1',
+        userId: 'cust_dine',
+        userName: 'Pedro Penduko',
+        items: const [
+          OrderItem(itemId: 'esp', name: 'Espresso', qty: 1, unitPrice: 110),
+        ],
+        total: 110,
+        type: OrderType.dineIn,
+        tableNo: 'Bar Counter',
+        status: OrderStatus.received,
+        payment: PaymentMethod.counter,
+        paymentStatus: PaymentStatus.unpaid,
+        createdAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            liveQueueStreamProvider.overrideWith(
+              (ref) => Stream.value([codDeliveryReceived, dineInUnpaid]),
+            ),
+            allOrdersStreamProvider.overrideWith(
+              (ref) => Stream.value([codDeliveryReceived, dineInUnpaid]),
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.25),
+              ),
+              child: child!,
+            ),
+            home: const StaffScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Tables modal too to ensure no modal header/row overflow
+      await tester.tap(find.text('Tables'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      expect(overflowErrors, isEmpty);
+      expect(find.textContaining('Collect ₱ 385 on delivery'), findsOneWidget);
+
+      // Scroll down to second ticket (dineInUnpaid) to verify zero overflow and prep lock banner
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(overflowErrors, isEmpty);
+      expect(
+        find.text('Awaiting Payment — Confirm payment before preparing'),
+        findsOneWidget,
+      );
     });
   });
 }

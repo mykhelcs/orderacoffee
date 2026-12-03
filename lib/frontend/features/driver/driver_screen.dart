@@ -56,7 +56,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
         ? driverProfile!.averageRating!.toStringAsFixed(1)
         : 'New';
 
-    final allOrders = ref.watch(allOrdersStreamProvider).valueOrNull ?? [];
+    final allOrders = ref.watch(deliveryOrdersStreamProvider).valueOrNull ?? [];
 
     // Find active order assigned to this driver
     Order? activeOrder;
@@ -347,11 +347,22 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    order.userName.isNotEmpty ? order.userName : 'Customer',
-                    style: GoogleFonts.playfairDisplay(fontSize: 17, fontWeight: FontWeight.w700, color: inkCol),
+                  Expanded(
+                    child: Text(
+                      order.userName.isNotEmpty ? order.userName : 'Customer',
+                      style: GoogleFonts.playfairDisplay(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: inkCol,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  StatusBadge(status: order.status),
+                  const SizedBox(width: 8),
+                  StatusBadge(
+                    status: order.status,
+                    customLabel: order.customerStatusLabel,
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -431,24 +442,31 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              if (order.status == OrderStatus.ready)
+              if (order.status == OrderStatus.outForDelivery)
                 BrandButton(
-                  label: isCOD ? 'Complete & Collect ${peso(order.total)}' : 'Complete Delivery',
+                  label: isCOD
+                      ? 'Complete & Collect ${peso(order.total)}'
+                      : 'Complete Delivery',
                   isLoading: _isSubmitting,
                   onPressed: _isSubmitting
                       ? null
                       : () async {
                           setState(() => _isSubmitting = true);
                           try {
-                            await ref
-                                .read(driverProvider)
-                                .completeDelivery(order.id);
+                            final driverUid =
+                                ref.read(authProvider).profile?.uid ?? '';
+                            await ref.read(driverProvider).completeDelivery(
+                                  order.id,
+                                  driverId: driverUid,
+                                );
                             if (!mounted) return;
                             setState(() => _activeOrderId = null);
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Delivery completed! Earnings added to your wallet 🎉'),
+                                  content: Text(
+                                    'Delivery completed! Earnings added to your wallet 🎉',
+                                  ),
                                   backgroundColor: Colors.green,
                                 ),
                               );
@@ -456,7 +474,45 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                           } catch (e) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Unable to complete delivery: $e')),
+                                SnackBar(
+                                  content: Text('Unable to complete delivery: $e'),
+                                ),
+                              );
+                            }
+                          } finally {
+                            if (mounted) {
+                              setState(() => _isSubmitting = false);
+                            }
+                          }
+                        },
+                )
+              else if (order.status == OrderStatus.ready)
+                BrandButton(
+                  label: 'Pick Up & Start Delivery',
+                  isLoading: _isSubmitting,
+                  onPressed: _isSubmitting
+                      ? null
+                      : () async {
+                          setState(() => _isSubmitting = true);
+                          try {
+                            final driverUid =
+                                ref.read(authProvider).profile?.uid ?? '';
+                            await ref.read(ordersProvider.notifier).advanceStatus(
+                                  order.id,
+                                  OrderStatus.outForDelivery,
+                                  byDriver: true,
+                                );
+                            if (driverUid.isNotEmpty) {
+                              await ref
+                                  .read(userRepositoryProvider)
+                                  .recordDriverDeliveryStart(driverUid, order.id);
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Unable to start delivery: $e'),
+                                ),
                               );
                             }
                           } finally {
