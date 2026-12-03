@@ -15,6 +15,8 @@ import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/app_logo.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
+import 'package:orderacoffee/frontend/widgets/cancel_order_dialog.dart';
+import 'package:orderacoffee/frontend/widgets/notification_bell_button.dart';
 import 'package:orderacoffee/frontend/widgets/order_card.dart';
 
 import '../menu/menu_provider.dart';
@@ -526,6 +528,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     ),
                   ),
                   const Spacer(),
+                  NotificationBellButton(iconColor: inkCol),
                   // "Store View" button
                   IconButton(
                     tooltip: 'View Customer Menu',
@@ -757,19 +760,38 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                               }
                             }
                           : null,
-                      onCancel: (order.status == OrderStatus.received || order.status == OrderStatus.preparing)
+                      onCancel: order.canStaffCancel
                           ? () async {
+                              final reason = await showCancelOrderDialog(
+                                context,
+                                order: order,
+                                isStaffOrAdmin: true,
+                              );
+                              if (reason == null || !context.mounted) return;
                               try {
-                                await ref.read(adminProvider).cancelOrder(order.id);
+                                final res = await ref
+                                    .read(adminProvider)
+                                    .cancelOrder(order.id, cancelReason: reason);
                                 if (context.mounted) {
+                                  final refundNote = res.refundProcessed
+                                      ? ' & refunded ${peso(res.refundAmount ?? order.total)}'
+                                      : (res.refundFailed
+                                          ? ' (refund failed — retry available)'
+                                          : '');
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Order ${order.id} cancelled')),
+                                    SnackBar(
+                                      content: Text(
+                                        'Order ${order.shortCode} cancelled$refundNote',
+                                      ),
+                                    ),
                                   );
                                 }
                               } catch (e) {
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Unable to cancel order: $e')),
+                                    SnackBar(
+                                      content: Text('Unable to cancel order: $e'),
+                                    ),
                                   );
                                 }
                               }

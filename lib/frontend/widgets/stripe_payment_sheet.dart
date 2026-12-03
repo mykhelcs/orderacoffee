@@ -111,6 +111,12 @@ class _OnlinePaymentSheetBodyState
       widget.paymentMethod == PaymentMethod.card ||
       widget.paymentMethod == PaymentMethod.stripe;
 
+  bool get _useLiveStripeGateway =>
+      _isCard &&
+      widget.initialIntent != null &&
+      !widget.initialIntent!.isSimulated &&
+      StripeConfig.isLiveFrontendReady;
+
   IconData get _methodIcon => switch (widget.paymentMethod) {
         PaymentMethod.gcash => Icons.account_balance_wallet_rounded,
         PaymentMethod.maya => Icons.qr_code_scanner_rounded,
@@ -196,7 +202,9 @@ class _OnlinePaymentSheetBodyState
                             ),
                           ),
                           Text(
-                            'Sandbox Gateway (Test Mode)',
+                            _useLiveStripeGateway
+                                ? 'Secure Card Checkout (Test Mode)'
+                                : 'Sandbox Gateway (Test Mode)',
                             style: GoogleFonts.figtree(
                               fontSize: 11.5,
                               color: muteCol,
@@ -309,7 +317,46 @@ class _OnlinePaymentSheetBodyState
                 ),
               ),
               const SizedBox(height: 14),
-              if (_isCard) ...[
+              if (_useLiveStripeGateway && StripePaymentBridge.isWebPlatform) ...[
+                StripePaymentBridge.buildWebPaymentElement(
+                  publicKey: StripeConfig.effectivePublicKey,
+                  clientSecret: widget.initialIntent!.clientSecret,
+                  onMountError: (err) {
+                    if (mounted) setState(() => _gatewayError = err);
+                  },
+                ),
+                const SizedBox(height: 10),
+              ] else if (_useLiveStripeGateway) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.ok.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.ok.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.lock_rounded,
+                        color: AppColors.ok,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Card gateway is ready. Tap Authorize Payment Now to open the encrypted Card Payment Sheet.',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            color: inkCol,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (_isCard) ...[
                 TextField(
                   controller: _cardNameCtrl,
                   decoration: const InputDecoration(
@@ -414,7 +461,7 @@ class _OnlinePaymentSheetBodyState
                 onPressed: _isAuthorizing
                     ? null
                     : () async {
-                        if (_isCard) {
+                        if (!_useLiveStripeGateway && _isCard) {
                           final validationError = validateOnlineCardFields(
                             holderName: _cardNameCtrl.text,
                             cardNumber: _cardNumCtrl.text,
@@ -432,7 +479,45 @@ class _OnlinePaymentSheetBodyState
                         });
                         try {
                           final notifier = ref.read(ordersProvider.notifier);
-                          if (widget.paymentMethod.isStripe) {
+                          if (_useLiveStripeGateway) {
+                            final confirmRes =
+                                await StripePaymentBridge.confirmPayment(
+                              publicKey: StripeConfig.effectivePublicKey,
+                              clientSecret: widget.initialIntent!.clientSecret,
+                              isDark: isDark,
+                            );
+                            if (!confirmRes.succeeded) {
+                              if (!confirmRes.cancelled) {
+                                await notifier.failStripePayment(
+                                  widget.orderId,
+                                  reason: confirmRes.errorMessage,
+                                );
+                              }
+                              if (mounted) {
+                                setState(() {
+                                  _isAuthorizing = false;
+                                  _gatewayError = confirmRes.errorMessage ??
+                                      'Card authorization failed.';
+                                });
+                              }
+                              return;
+                            }
+                            final verified = await notifier.verifyStripePayment(
+                              widget.orderId,
+                              widget.initialIntent!.id,
+                            );
+                            if (verified != PaymentStatus.paid) {
+                              if (mounted) {
+                                setState(() {
+                                  _isAuthorizing = false;
+                                  _gatewayError =
+                                      'Card payment has not been confirmed ($verified).';
+                                });
+                              }
+                              return;
+                            }
+                          } else if (widget.paymentMethod.isStripe ||
+                              widget.initialIntent != null) {
                             await notifier.completeStripePayment(
                               widget.orderId,
                               paymentIntentId: widget.referenceId,

@@ -55,6 +55,21 @@ class _FailingCancelOrderRepository extends OrderRepository {
       'Cannot cancel order in "preparing" status. Cancellation is only allowed when "received".',
     );
   }
+
+  @override
+  Future<CancelOrderResult> cancelOrderWithDetails(
+    String id, {
+    required bool asStaff,
+    required String cancelledBy,
+    required String cancelledByRole,
+    required String cancelReason,
+    bool simulateRefundFailure = false,
+    OnlineRefundExecutor? executeOnlineRefund,
+  }) async {
+    throw const OrderStateFailure(
+      'Cannot cancel order in "preparing" status. Cancellation is only allowed when "received".',
+    );
+  }
 }
 
 class _FailingAdvanceOrderRepository extends OrderRepository {
@@ -289,6 +304,11 @@ void main() {
       final cancelFinder = find.text('Cancel Order');
       await tester.ensureVisible(cancelFinder);
       await tester.tap(cancelFinder);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Changed my mind'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel Order').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

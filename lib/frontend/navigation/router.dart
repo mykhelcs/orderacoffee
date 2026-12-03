@@ -12,6 +12,7 @@ import 'package:orderacoffee/frontend/features/checkout/checkout_screen.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
 import 'package:orderacoffee/frontend/features/landing/landing_screen.dart';
 import 'package:orderacoffee/frontend/features/menu/menu_screen.dart';
+import 'package:orderacoffee/frontend/features/notifications/notifications_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/order_history_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/order_receipt_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/order_tracking_screen.dart';
@@ -223,6 +224,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           final id = state.pathParameters['id'] ?? '';
           return OrderReceiptScreen(orderId: id);
         },
+      ),
+      GoRoute(
+        path: '/notifications',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const NotificationsScreen(),
       ),
     ],
   );

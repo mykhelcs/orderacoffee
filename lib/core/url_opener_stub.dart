@@ -1,5 +1,13 @@
 import 'dart:io' show Platform, Process;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+/// Optional test override to verify external URLs (`tel:` / Google Maps) in widget tests.
+@visibleForTesting
+Future<bool> Function(String url)? externalUrlLauncherOverride;
+
+const MethodChannel _externalLauncherChannel =
+    MethodChannel('orderacoffee/external_launcher');
 
 bool get _isTestEnvironment {
   try {
@@ -11,12 +19,22 @@ bool get _isTestEnvironment {
   }
 }
 
-/// Opens an external [url] using the host OS browser on desktop platforms.
-/// Returns `false` safely in test environments or unsupported mobile fallbacks.
+/// Opens an external [url] using Android intents or host OS launcher on desktop.
 Future<bool> openExternalUrl(String url, {bool newTab = true}) async {
   final clean = url.trim();
-  if (clean.isEmpty || _isTestEnvironment) return false;
+  if (clean.isEmpty) return false;
+  if (externalUrlLauncherOverride != null) {
+    return externalUrlLauncherOverride!(clean);
+  }
+  if (_isTestEnvironment) return false;
   try {
+    if (Platform.isAndroid) {
+      final opened = await _externalLauncherChannel.invokeMethod<bool>(
+        'openExternalUrl',
+        {'url': clean},
+      );
+      return opened ?? false;
+    }
     if (Platform.isWindows) {
       await Process.start('cmd', ['/c', 'start', '', clean]);
       return true;

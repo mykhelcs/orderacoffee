@@ -103,17 +103,20 @@ class LocationService {
     Future<LocationPermission> Function()? checkPermissionFn,
     Future<LocationPermission> Function()? requestPermissionFn,
     Future<LatLng> Function()? getCurrentPositionFn,
+    Stream<LatLng> Function()? positionStreamOverride,
   })  : _httpClient = httpClient,
         _isLocationServiceEnabledFn = isLocationServiceEnabledFn,
         _checkPermissionFn = checkPermissionFn,
         _requestPermissionFn = requestPermissionFn,
-        _getCurrentPositionFn = getCurrentPositionFn;
+        _getCurrentPositionFn = getCurrentPositionFn,
+        _positionStreamOverride = positionStreamOverride;
 
   final http.Client? _httpClient;
   final Future<bool> Function()? _isLocationServiceEnabledFn;
   final Future<LocationPermission> Function()? _checkPermissionFn;
   final Future<LocationPermission> Function()? _requestPermissionFn;
   final Future<LatLng> Function()? _getCurrentPositionFn;
+  final Stream<LatLng> Function()? _positionStreamOverride;
 
   static const Distance _distance = Distance();
 
@@ -327,6 +330,61 @@ class LocationService {
       if (ownsClient) client.close();
     }
     return null;
+  }
+
+  /// Free forward-geocoding via OpenStreetMap Nominatim (returns null on failure).
+  Future<LatLng?> geocodeAddress(String address) async {
+    final clean = address.trim();
+    if (clean.isEmpty) return null;
+    if (_isTestBinding && _httpClient == null) return null;
+    final client = _httpClient ?? http.Client();
+    final ownsClient = _httpClient == null;
+    try {
+      final uri = Uri.https(
+        'nominatim.openstreetmap.org',
+        '/search',
+        {
+          'format': 'jsonv2',
+          'limit': '1',
+          'q': clean,
+        },
+      );
+      final resp = await client.get(
+        uri,
+        headers: const {'User-Agent': 'CafeGO-OrderApp/1.0'},
+      ).timeout(const Duration(seconds: 5));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is List && decoded.isNotEmpty) {
+          final first = decoded.first as Map<String, dynamic>;
+          final lat = double.tryParse('${first['lat'] ?? ''}');
+          final lon = double.tryParse('${first['lon'] ?? ''}');
+          if (lat != null && lon != null) {
+            return LatLng(lat, lon);
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (ownsClient) client.close();
+    }
+    return null;
+  }
+
+  /// Streams continuous driver GPS positions when sharing live delivery location.
+  Stream<LatLng> watchPositionStream({int distanceFilterMeters = 20}) {
+    if (_positionStreamOverride != null) {
+      return _positionStreamOverride();
+    }
+    if (_isTestBinding) {
+      return const Stream.empty();
+    }
+    return Geolocator.getPositionStream(
+      locationSettings: LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: distanceFilterMeters,
+      ),
+    ).map((pos) => LatLng(pos.latitude, pos.longitude));
   }
 
   /// Attempts to acquire the user's current GPS coordinates via [Geolocator].

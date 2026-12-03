@@ -343,4 +343,90 @@ class MenuRepository {
       saveToDiskCache(_memoryCache);
     }
   }
+
+  /// Atomically decrements (on order placement) or restores (on cancel) menu stock.
+  Future<void> adjustStockForItems(
+    List<({String itemId, String name, int qty})> lines, {
+    required bool decrement,
+  }) async {
+    if (lines.isEmpty) return;
+
+    final qtyByItem = <String, ({String name, int qty})>{};
+    for (final line in lines) {
+      if (line.itemId.trim().isEmpty || line.qty <= 0) continue;
+      final existing = qtyByItem[line.itemId];
+      qtyByItem[line.itemId] = (
+        name: existing?.name ?? line.name,
+        qty: (existing?.qty ?? 0) + line.qty,
+      );
+    }
+    if (qtyByItem.isEmpty) return;
+
+    final fs = firestore;
+    final col = _menuCol;
+    if (fs != null && col != null) {
+      final altCol = fs.collection('menu_items');
+      await fs.runTransaction((tx) async {
+        final updates = <String, int>{};
+        final altExists = <String, bool>{};
+
+        for (final entry in qtyByItem.entries) {
+          final snap = await tx.get(col.doc(entry.key));
+          if (!snap.exists) continue;
+          final data = snap.data() ?? {};
+          final currentStock = (data['stock'] as num?)?.toInt() ?? 0;
+          final isAvailable = data['isAvailable'] as bool? ?? true;
+          final isHidden = data['isHidden'] as bool? ?? false;
+
+          if (decrement) {
+            if (isHidden || !isAvailable || currentStock <= 0) {
+              throw ValidationFailure('${entry.value.name} is sold out.');
+            }
+            if (currentStock < entry.value.qty) {
+              throw ValidationFailure(
+                'Only $currentStock ${entry.value.name} left in stock.',
+              );
+            }
+            updates[entry.key] = currentStock - entry.value.qty;
+          } else {
+            updates[entry.key] = currentStock + entry.value.qty;
+          }
+
+          final altSnap = await tx.get(altCol.doc(entry.key));
+          altExists[entry.key] = altSnap.exists;
+        }
+
+        for (final entry in updates.entries) {
+          final nextStock = entry.value < 0 ? 0 : entry.value;
+          final patch = <String, dynamic>{
+            'stock': nextStock,
+            'isAvailable': nextStock > 0,
+            'updatedAt': FieldValue.serverTimestamp(),
+          };
+          tx.update(col.doc(entry.key), patch);
+          if (altExists[entry.key] == true) {
+            tx.update(altCol.doc(entry.key), patch);
+          }
+        }
+      });
+    }
+
+    var cacheChanged = false;
+    for (final entry in qtyByItem.entries) {
+      final idx = _memoryCache.indexWhere((i) => i.id == entry.key);
+      if (idx == -1) continue;
+      final item = _memoryCache[idx];
+      final nextStock = decrement
+          ? (item.stock - entry.value.qty).clamp(0, 1 << 30)
+          : item.stock + entry.value.qty;
+      _memoryCache[idx] = item.copyWith(
+        stock: nextStock,
+        isAvailable: nextStock > 0,
+      );
+      cacheChanged = true;
+    }
+    if (cacheChanged) {
+      saveToDiskCache(_memoryCache);
+    }
+  }
 }

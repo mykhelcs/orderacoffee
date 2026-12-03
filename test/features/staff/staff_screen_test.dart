@@ -1,10 +1,24 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/models/user_profile.dart';
+import 'package:orderacoffee/backend/repositories/auth_repository.dart';
+import 'package:orderacoffee/backend/repositories/notification_repository.dart';
+import 'package:orderacoffee/backend/repositories/order_repository.dart';
+import 'package:orderacoffee/backend/repositories/user_repository.dart';
+import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 import 'package:orderacoffee/frontend/features/staff/staff_screen.dart';
+
+class _TestStaffAuthNotifier extends AuthNotifier {
+  _TestStaffAuthNotifier(UserProfile profile)
+      : super(AuthRepository(), UserRepository()) {
+    state = AuthState(profile: profile);
+  }
+}
 
 void main() {
   group('StaffScreen Kitchen KDS Widget Tests', () {
@@ -60,6 +74,7 @@ void main() {
       return ProviderScope(
         overrides: [
           liveQueueStreamProvider.overrideWith((ref) => Stream.value(testOrders)),
+          cancelledOrdersStreamProvider.overrideWith((ref) => Stream.value(const [])),
           allOrdersStreamProvider.overrideWith((ref) => Stream.value(testOrders)),
         ],
         child: const MaterialApp(
@@ -162,6 +177,9 @@ void main() {
           overrides: [
             liveQueueStreamProvider.overrideWith(
               (ref) => Stream.value([deliveryReady, receivedOrder]),
+            ),
+            cancelledOrdersStreamProvider.overrideWith(
+              (ref) => Stream.value(const []),
             ),
             allOrdersStreamProvider.overrideWith(
               (ref) => Stream.value([deliveryReady, receivedOrder]),
@@ -266,6 +284,79 @@ void main() {
         find.text('Awaiting Payment — Confirm payment before preparing'),
         findsOneWidget,
       );
+    });
+
+    testWidgets(
+        'Staff Cancelled tab lists cancelled orders, requires cancel reason, refunds paid Card order, and notifies roles',
+        (tester) async {
+      NotificationRepository.clearLocalNotificationsForTesting();
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final notifRepo = NotificationRepository(firestore: fakeFs);
+      const staffUser = UserProfile(
+        uid: 'staff_kds_1',
+        name: 'Barista Carlo',
+        email: 'carlo@cafego.ph',
+        phone: '+63 918 111 2222',
+        role: 'staff',
+      );
+
+      final paidOrderId = await orderRepo.placeOrder(const OrderDraft(
+        userId: 'cust_card_1',
+        userName: 'Ana Lopez',
+        items: [
+          OrderItem(itemId: 'latte', name: 'Spanish Latte', qty: 1, unitPrice: 145),
+        ],
+        subtotal: 145,
+        deliveryFee: 45,
+        type: OrderType.delivery,
+        address: 'IT Park Cebu',
+        payment: PaymentMethod.stripe,
+        paymentStatus: PaymentStatus.paid,
+      ));
+      await orderRepo.advanceStatus(paidOrderId, OrderStatus.preparing);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((_) => _TestStaffAuthNotifier(staffUser)),
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            notificationEventRepositoryProvider.overrideWithValue(notifRepo),
+          ],
+          child: const MaterialApp(home: StaffScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Paid Preparing delivery order shows Cancel button on Staff KDS
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // Trying to confirm without a reason shows validation error
+      await tester.tap(find.text('Cancel Order'));
+      await tester.pumpAndSettle();
+      expect(find.text('Please provide a cancellation reason.'), findsOneWidget);
+      expect(find.textContaining('refund of ₱ 190'), findsOneWidget);
+
+      // Select reason and confirm cancellation
+      await tester.tap(find.text('Out of ingredients'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel Order'));
+      await tester.pumpAndSettle();
+
+      // Verify Cancelled tab pill shows 1 order with reason & refunded badge
+      await tester.tap(find.text('Cancelled'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ana Lopez'), findsOneWidget);
+      expect(find.textContaining('Out of ingredients'), findsOneWidget);
+      expect(find.textContaining('Refunded ₱ 190'), findsOneWidget);
+
+      final doc = await fakeFs.collection('orders').doc(paidOrderId).get();
+      expect(doc.data()?['status'], 'cancelled');
+      expect(doc.data()?['paymentStatus'], 'refunded');
+      expect(doc.data()?['refundStatus'], 'refunded');
     });
   });
 }

@@ -2,13 +2,17 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:orderacoffee/backend/models/app_notification.dart';
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/repositories/menu_repository.dart';
+import 'package:orderacoffee/backend/repositories/notification_repository.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
 import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import 'package:orderacoffee/backend/services/stripe_service.dart';
 import '../auth/auth_provider.dart';
+import '../menu/menu_provider.dart';
 
 // ─── Production Repository & Service Providers ───────────────────────────────
 
@@ -26,6 +30,11 @@ final stripeServiceProvider = Provider<StripeService>((ref) {
 
 final paymongoServiceProvider = Provider<PayMongoService>((ref) {
   return PayMongoService();
+});
+
+final notificationEventRepositoryProvider =
+    Provider<NotificationRepository>((ref) {
+  return NotificationRepository();
 });
 
 final receiptEmailServiceProvider = Provider<ReceiptEmailService>((ref) {
@@ -59,14 +68,23 @@ final liveQueueStreamProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(orderRepositoryProvider).liveQueue();
 });
 
+/// Stream of cancelled orders (for Staff KDS & Admin Cancelled tabs).
+final cancelledOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
+  return ref.watch(orderRepositoryProvider).watchCancelledOrders();
+});
+
 /// Stream of all orders across all statuses (active, completed, cancelled).
 final allOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(orderRepositoryProvider).watchAllOrders();
 });
 
-/// Stream of delivery orders only (matches Driver read rule).
+/// Stream of delivery orders scoped to the signed-in driver (`driverId == uid` + open pool).
 final deliveryOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
-  return ref.watch(orderRepositoryProvider).watchDeliveryOrders();
+  final profile = ref.watch(authProvider).profile;
+  final driverUid = (profile?.role == 'driver') ? profile?.uid : null;
+  return ref
+      .watch(orderRepositoryProvider)
+      .watchDeliveryOrders(driverUid: driverUid);
 });
 
 // ─── Orders State & Notifier ──────────────────────────────────────────────────
@@ -142,9 +160,13 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     ReceiptEmailService? receiptEmailService,
     StripeService? stripe,
     this.useSandboxPayMongo = true,
+    NotificationRepository? notificationRepo,
+    MenuRepository? menuRepo,
   ])  : _paymongo = paymongo ?? PayMongoService(),
         _receiptEmail = receiptEmailService ?? ReceiptEmailService(),
         _stripe = stripe ?? StripeService(),
+        _notificationRepo = notificationRepo,
+        _menuRepo = menuRepo,
         super(const OrdersState());
 
   final OrderRepository _repo;
@@ -153,6 +175,68 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   final ReceiptEmailService _receiptEmail;
   final StripeService _stripe;
   final bool useSandboxPayMongo;
+  final NotificationRepository? _notificationRepo;
+  final MenuRepository? _menuRepo;
+  final Set<String> _restoredStockOrderIds = {};
+
+  MenuRepository? get _menus {
+    if (_menuRepo != null) return _menuRepo;
+    if (_ref != null) {
+      return _ref.read(menuRepositoryProvider);
+    }
+    return null;
+  }
+
+  Future<void> _adjustStock(
+    List<OrderItem> items, {
+    required bool decrement,
+    String? orderIdForRestoreGuard,
+  }) async {
+    if (!decrement && orderIdForRestoreGuard != null) {
+      if (_restoredStockOrderIds.contains(orderIdForRestoreGuard)) return;
+      _restoredStockOrderIds.add(orderIdForRestoreGuard);
+    }
+    final menuRepo = _menus;
+    if (menuRepo == null || items.isEmpty) return;
+    final payload = items
+        .map((i) => (itemId: i.itemId, name: i.name, qty: i.qty))
+        .toList();
+    await menuRepo.adjustStockForItems(payload, decrement: decrement);
+  }
+
+  NotificationRepository get _notifications {
+    if (_notificationRepo != null) return _notificationRepo;
+    if (_ref != null) {
+      return _ref.read(notificationEventRepositoryProvider);
+    }
+    return NotificationRepository();
+  }
+
+  Future<void> _emitNotification(
+    String orderId,
+    String eventType, {
+    Order? knownOrder,
+    String? actorId,
+    String? actorRole,
+    String? cancelReason,
+    String? failureReason,
+    double? refundAmount,
+    String? previousDriverId,
+  }) async {
+    try {
+      final order = knownOrder ?? await _repo.getOrder(orderId);
+      await _notifications.dispatchOrderEventNotifications(
+        order: order,
+        eventType: eventType,
+        actorId: actorId,
+        actorRole: actorRole,
+        cancelReason: cancelReason,
+        failureReason: failureReason,
+        refundAmount: refundAmount,
+        previousDriverId: previousDriverId,
+      );
+    } catch (_) {}
+  }
 
   void selectTrackingOrder(String orderId) {
     state = state.copyWith(trackingOrderId: orderId);
@@ -174,13 +258,19 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       clearPaymongoSession: true,
       clearStripeIntent: true,
     );
+    var decrementedStock = false;
     try {
+      await _adjustStock(draft.items, decrement: true);
+      decrementedStock = true;
       PayMongoCheckoutSession? session;
       StripePaymentIntentResult? stripeIntent;
       OrderDraft effectiveDraft = draft;
       final allocatedOrderId = _repo.allocateOrderId();
 
-      if (draft.payment.isStripe) {
+      final useStripeGateway = draft.payment.isStripe ||
+          (draft.payment == PaymentMethod.card && StripeConfig.isConfigured);
+
+      if (useStripeGateway) {
         stripeIntent = await _stripe.createPaymentIntent(
           orderId: allocatedOrderId,
           draft: draft,
@@ -189,6 +279,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           userId: draft.userId,
           userName: draft.userName,
           userEmail: draft.userEmail,
+          customerPhone: draft.customerPhone,
+          customerBackupPhone: draft.customerBackupPhone,
           items: draft.items,
           type: draft.type,
           tableNo: draft.tableNo,
@@ -220,6 +312,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           userId: draft.userId,
           userName: draft.userName,
           userEmail: draft.userEmail,
+          customerPhone: draft.customerPhone,
+          customerBackupPhone: draft.customerBackupPhone,
           items: draft.items,
           type: draft.type,
           tableNo: draft.tableNo,
@@ -267,8 +361,21 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         lastPaymongoSession: session,
         lastStripeIntent: stripeIntent,
       );
+      unawaited(
+        _emitNotification(
+          id,
+          NotificationEventType.orderReceived,
+          actorId: effectiveDraft.userId,
+          actorRole: 'customer',
+        ),
+      );
       return id;
     } catch (e) {
+      if (decrementedStock) {
+        try {
+          await _adjustStock(draft.items, decrement: false);
+        } catch (_) {}
+      }
       state = state.copyWith(isPlacingOrder: false, error: e.toString());
       rethrow;
     }
@@ -353,6 +460,15 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     }
     try {
       await _repo.deleteUnpaidOrder(orderId);
+      if (existing != null) {
+        try {
+          await _adjustStock(
+            existing.items,
+            decrement: false,
+            orderIdForRestoreGuard: existing.id,
+          );
+        } catch (_) {}
+      }
       if (existing != null &&
           _ref != null &&
           (existing.discount > 0 || (existing.rewardCode ?? '').isNotEmpty)) {
@@ -391,16 +507,25 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       paidAt: DateTime.now(),
     );
     unawaited(_autoSendReceiptForOrder(orderId));
+    unawaited(_emitNotification(orderId, NotificationEventType.paymentPaid));
   }
 
   Future<void> failStripePayment(
     String orderId, {
     String? reason,
   }) async {
+    final failReason = reason ?? 'Payment declined or failed.';
     await _repo.updatePaymentStatus(
       orderId,
       PaymentStatus.failed,
-      stripePaymentFailureReason: reason ?? 'Payment declined or failed.',
+      stripePaymentFailureReason: failReason,
+    );
+    unawaited(
+      _emitNotification(
+        orderId,
+        NotificationEventType.paymentFailed,
+        failureReason: failReason,
+      ),
     );
   }
 
@@ -460,11 +585,19 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         paidAt: DateTime.now(),
       );
       unawaited(_autoSendReceiptForOrder(orderId));
+      unawaited(_emitNotification(orderId, NotificationEventType.paymentPaid));
     } else if (check.paymentStatus == PaymentStatus.failed) {
       await _repo.updatePaymentStatus(
         orderId,
         PaymentStatus.failed,
         stripePaymentFailureReason: check.failureReason,
+      );
+      unawaited(
+        _emitNotification(
+          orderId,
+          NotificationEventType.paymentFailed,
+          failureReason: check.failureReason,
+        ),
       );
     }
     return check.paymentStatus;
@@ -482,6 +615,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       paidAt: DateTime.now(),
     );
     unawaited(_autoSendReceiptForOrder(orderId));
+    unawaited(_emitNotification(orderId, NotificationEventType.paymentPaid));
   }
 
   Future<PayMongoCheckoutSession> createOrRefreshPayMongoSession(
@@ -599,6 +733,24 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         (existing.userEmail ?? '').trim().contains('@')) {
       unawaited(_autoSendReceiptForOrder(orderId));
     }
+
+    final actor = _ref?.read(authProvider).profile;
+    final eventType = switch (next) {
+      OrderStatus.preparing => NotificationEventType.orderPreparing,
+      OrderStatus.ready => NotificationEventType.orderReady,
+      OrderStatus.outForDelivery => NotificationEventType.outForDelivery,
+      OrderStatus.completed => NotificationEventType.orderCompleted,
+      OrderStatus.cancelled => NotificationEventType.orderCancelled,
+      OrderStatus.received => NotificationEventType.orderReceived,
+    };
+    unawaited(
+      _emitNotification(
+        orderId,
+        eventType,
+        actorId: actor?.uid,
+        actorRole: byDriver ? 'driver' : (actor?.role ?? 'staff'),
+      ),
+    );
   }
 
   Future<void> claimCompletedOrderStamp(Order order) async {
@@ -619,6 +771,152 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   Future<void> markPaymentPaid(String orderId, {String? handledBy}) async {
     await _repo.markPaymentPaid(orderId, handledBy: handledBy);
     unawaited(_autoSendReceiptForOrder(orderId));
+    unawaited(
+      _emitNotification(
+        orderId,
+        NotificationEventType.paymentPaid,
+        actorId: handledBy,
+        actorRole: 'staff',
+      ),
+    );
+  }
+
+  Future<CancelOrderResult> cancelOrderWithReason(
+    String orderId, {
+    required String cancelReason,
+    bool asStaff = false,
+    String? cancelledBy,
+    String? cancelledByRole,
+    bool simulateRefundFailure = false,
+  }) async {
+    final profile = _ref?.read(authProvider).profile;
+    final resolvedActorId = (cancelledBy ?? profile?.uid ?? '').trim();
+    final resolvedRole = (cancelledByRole ??
+            (asStaff ? (profile?.role ?? 'staff') : 'customer'))
+        .trim()
+        .toLowerCase();
+
+    final result = await _repo.cancelOrderWithDetails(
+      orderId,
+      asStaff: asStaff,
+      cancelledBy: resolvedActorId,
+      cancelledByRole: resolvedRole,
+      cancelReason: cancelReason,
+      simulateRefundFailure: simulateRefundFailure,
+      executeOnlineRefund: (order) async {
+        final r = await _stripe.createRefund(
+          orderId: order.id,
+          paymentIntentId: order.stripePaymentIntentId,
+          chargeId: order.stripePaymentId,
+          amountCentavos: (order.total * 100).round(),
+        );
+        return (
+          succeeded: r.succeeded,
+          refundId: r.refundId,
+          failureReason: r.failureReason,
+        );
+      },
+    );
+
+    if (_ref != null) {
+      final existing = result.order;
+      final delta =
+          ((existing.discount > 0 || (existing.rewardCode ?? '').isNotEmpty)
+              ? 8
+              : 0);
+      if (delta != 0) {
+        await _ref.read(authProvider.notifier).syncOrderStampDelta(
+              delta,
+              targetUserId: existing.userId,
+            );
+      }
+    }
+
+    try {
+      await _adjustStock(
+        result.order.items,
+        decrement: false,
+        orderIdForRestoreGuard: result.order.id,
+      );
+    } catch (_) {}
+
+    await _emitNotification(
+      orderId,
+      NotificationEventType.orderCancelled,
+      knownOrder: result.order,
+      actorId: resolvedActorId,
+      actorRole: resolvedRole,
+      cancelReason: result.order.cancelReason,
+      previousDriverId: result.priorDriverId,
+    );
+
+    if (result.refundProcessed) {
+      await _emitNotification(
+        orderId,
+        NotificationEventType.refundRefunded,
+        knownOrder: result.order,
+        actorId: resolvedActorId,
+        actorRole: resolvedRole,
+        refundAmount: result.refundAmount,
+      );
+    } else if (result.refundFailed) {
+      await _emitNotification(
+        orderId,
+        NotificationEventType.refundFailed,
+        knownOrder: result.order,
+        actorId: resolvedActorId,
+        actorRole: resolvedRole,
+        refundAmount: result.refundAmount,
+        failureReason: result.order.refundFailureReason,
+      );
+    }
+
+    return result;
+  }
+
+  Future<CancelOrderResult> retryRefund(
+    String orderId, {
+    bool simulateFailure = false,
+  }) async {
+    final actor = _ref?.read(authProvider).profile;
+    final result = await _repo.retryRefund(
+      orderId,
+      simulateFailure: simulateFailure,
+      executeOnlineRefund: (order) async {
+        final r = await _stripe.createRefund(
+          orderId: order.id,
+          paymentIntentId: order.stripePaymentIntentId,
+          chargeId: order.stripePaymentId,
+          amountCentavos: (order.total * 100).round(),
+        );
+        return (
+          succeeded: r.succeeded,
+          refundId: r.refundId,
+          failureReason: r.failureReason,
+        );
+      },
+    );
+    if (result.refundProcessed) {
+      await _emitNotification(
+        orderId,
+        NotificationEventType.refundRefunded,
+        knownOrder: result.order,
+        actorId: actor?.uid,
+        actorRole: actor?.role ?? 'admin',
+        refundAmount: result.refundAmount,
+      );
+    } else if (result.refundFailed) {
+      await _emitNotification(
+        orderId,
+        NotificationEventType.refundFailed,
+        knownOrder: result.order,
+        actorId: actor?.uid,
+        actorRole: actor?.role ?? 'admin',
+        refundAmount: result.refundAmount,
+        failureReason: result.order.refundFailureReason,
+      );
+    }
+    return result;
   }
 
   Future<void> cancelOrder(String orderId) async {
@@ -643,6 +941,22 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
             );
       }
     }
+
+    if (existing != null) {
+      try {
+        await _adjustStock(
+          existing.items,
+          decrement: false,
+          orderIdForRestoreGuard: existing.id,
+        );
+      } catch (_) {}
+    }
+
+    await _emitNotification(
+      orderId,
+      NotificationEventType.orderCancelled,
+      actorRole: 'customer',
+    );
   }
 
   Future<void> updateRiderLocation(

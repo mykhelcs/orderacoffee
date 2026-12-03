@@ -13,7 +13,9 @@ import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/app_logo.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
+import 'package:orderacoffee/frontend/widgets/cancel_order_dialog.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
+import 'package:orderacoffee/frontend/widgets/notification_bell_button.dart';
 import 'package:orderacoffee/frontend/widgets/status_badge.dart';
 
 class StaffScreen extends ConsumerStatefulWidget {
@@ -63,32 +65,27 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   }
 
   Future<void> _cancelOrderFromKds(BuildContext context, Order order) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel Order?'),
-        content: Text(
-          'Cancel ${order.userName.isNotEmpty ? order.userName : 'this customer'}\'s order (${order.shortCode})?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.bad),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel Order'),
-          ),
-        ],
-      ),
+    final reason = await showCancelOrderDialog(
+      context,
+      order: order,
+      isStaffOrAdmin: true,
     );
-    if (confirm != true) return;
+    if (reason == null || !context.mounted) return;
     try {
-      await ref.read(orderRepositoryProvider).cancelOrderAsStaff(order.id);
+      final staffUid = ref.read(authProvider).profile?.uid ?? 'staff';
+      final res = await ref.read(ordersProvider.notifier).cancelOrderWithReason(
+            order.id,
+            cancelReason: reason,
+            asStaff: true,
+            cancelledBy: staffUid,
+            cancelledByRole: 'staff',
+          );
       if (context.mounted) {
+        final refundNote = res.refundProcessed
+            ? ' & refunded ${peso(res.refundAmount ?? order.total)}'
+            : (res.refundFailed ? ' (refund failed — admin alerted)' : '');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Order ${order.shortCode} cancelled.')),
+          SnackBar(content: Text('Order ${order.shortCode} cancelled$refundNote.')),
         );
       }
     } catch (e) {
@@ -563,27 +560,44 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
 
     final allOrders = ref.watch(liveQueueStreamProvider).valueOrNull ?? [];
+    final cancelledOrders =
+        ref.watch(cancelledOrdersStreamProvider).valueOrNull ??
+            allOrders.where((o) => o.status == OrderStatus.cancelled).toList();
 
     // Filter orders
-    final queue = allOrders.where((o) {
-      if (_selectedFilter == 'All') return true;
-      if (_selectedFilter == 'ready') {
-        return o.status == OrderStatus.ready ||
-            o.status == OrderStatus.outForDelivery;
-      }
-      return o.status.value.toLowerCase() == _selectedFilter.toLowerCase();
-    }).toList();
+    final queue = _selectedFilter == 'cancelled'
+        ? [...cancelledOrders]
+        : allOrders.where((o) {
+            if (_selectedFilter == 'All') return true;
+            if (_selectedFilter == 'ready') {
+              return o.status == OrderStatus.ready ||
+                  o.status == OrderStatus.outForDelivery;
+            }
+            return o.status.value.toLowerCase() ==
+                _selectedFilter.toLowerCase();
+          }).toList();
 
-    // FIFO sort: oldest first
-    queue.sort((a, b) => (a.createdAt ?? DateTime(0)).compareTo(b.createdAt ?? DateTime(0)));
+    if (_selectedFilter == 'cancelled') {
+      queue.sort((a, b) =>
+          (b.cancelledAt ?? b.updatedAt ?? b.createdAt ?? DateTime(0))
+              .compareTo(
+                  a.cancelledAt ?? a.updatedAt ?? a.createdAt ?? DateTime(0)));
+    } else {
+      // FIFO sort: oldest first
+      queue.sort((a, b) =>
+          (a.createdAt ?? DateTime(0)).compareTo(b.createdAt ?? DateTime(0)));
+    }
 
-    final receivedCount = allOrders.where((o) => o.status == OrderStatus.received).length;
-    final preparingCount = allOrders.where((o) => o.status == OrderStatus.preparing).length;
+    final receivedCount =
+        allOrders.where((o) => o.status == OrderStatus.received).length;
+    final preparingCount =
+        allOrders.where((o) => o.status == OrderStatus.preparing).length;
     final readyCount = allOrders
         .where((o) =>
             o.status == OrderStatus.ready ||
             o.status == OrderStatus.outForDelivery)
         .length;
+    final cancelledCount = cancelledOrders.length;
 
     return Scaffold(
       backgroundColor: bgCol,
@@ -652,6 +666,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      NotificationBellButton(iconColor: muteCol),
                       TextButton.icon(
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -698,15 +713,17 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
             // ── Stats Row ──
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(
                 children: [
                   _buildStatPill('Received', receivedCount, const Color(0xFFD4A373), 'received'),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _buildStatPill('Preparing', preparingCount, const Color(0xFFE29578), 'preparing'),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _buildStatPill('Ready', readyCount, const Color(0xFF2A9D8F), 'ready'),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
+                  _buildStatPill('Cancelled', cancelledCount, AppColors.bad, 'cancelled'),
+                  const SizedBox(width: 6),
                   _buildStatPill('All Queue', allOrders.length, brandCol, 'All'),
                 ],
               ),
@@ -1047,8 +1064,57 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                 const SizedBox(height: 10),
                               ],
 
-                              // Contextual Action Buttons (single row on wide viewports, stacked on mobile)
-                              LayoutBuilder(
+                              if (order.status == OrderStatus.cancelled) ...[
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.bad.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color:
+                                          AppColors.bad.withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Cancelled by ${(order.cancelledByRole ?? 'customer').toUpperCase()}${(order.cancelReason ?? '').trim().isNotEmpty ? ': ${order.cancelReason}' : ''}',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.bad,
+                                        ),
+                                      ),
+                                      if (order.refundStatus !=
+                                              RefundStatus.none ||
+                                          order.paymentStatus ==
+                                              PaymentStatus.refunded)
+                                        Text(
+                                          order.isRefundCompleted
+                                              ? 'Refunded ${peso(order.refundAmount ?? order.total)}'
+                                              : (order.refundStatus ==
+                                                      RefundStatus.failed
+                                                  ? 'Refund FAILED — Admin attention needed'
+                                                  : 'Refund Pending'),
+                                          style: GoogleFonts.figtree(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: order.refundStatus ==
+                                                    RefundStatus.failed
+                                                ? AppColors.bad
+                                                : AppColors.ok,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              if (order.status != OrderStatus.cancelled)
+                                // Contextual Action Buttons (single row on wide viewports, stacked on mobile)
+                                LayoutBuilder(
                                 builder: (context, constraints) {
                                   Widget? primaryAction;
                                   if (order.status == OrderStatus.received) {
@@ -1149,7 +1215,8 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                   }
 
                                   final secondaryActions = <Widget>[
-                                    if (order.status == OrderStatus.received)
+                                    if (order.status == OrderStatus.received ||
+                                        order.status == OrderStatus.preparing)
                                       GhostButton(
                                         label: 'Cancel',
                                         onPressed: () =>

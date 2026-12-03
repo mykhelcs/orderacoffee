@@ -12,6 +12,7 @@ import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/app_logo.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
+import 'package:orderacoffee/frontend/widgets/notification_bell_button.dart';
 import 'package:orderacoffee/frontend/widgets/status_badge.dart';
 import 'driver_provider.dart';
 
@@ -25,7 +26,52 @@ class DriverScreen extends ConsumerStatefulWidget {
 class _DriverScreenState extends ConsumerState<DriverScreen> {
   bool? _onlineOverride;
   bool _isSubmitting = false;
+  bool _isLiveGpsSharing = false;
   String? _activeOrderId;
+
+  Future<void> _toggleLiveGps(Order order) async {
+    final notifier = ref.read(driverProvider);
+    if (_isLiveGpsSharing) {
+      await notifier.stopLiveGpsTracking();
+      if (mounted) {
+        setState(() => _isLiveGpsSharing = false);
+      }
+      return;
+    }
+    final started = await notifier.startLiveGpsTracking(
+      order.id,
+      onError: (err) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..removeCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text('Live GPS sync error: $err')),
+            );
+        }
+      },
+    );
+    if (!mounted) return;
+    if (!started) {
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Enable device location permission to stream live driver GPS.',
+            ),
+          ),
+        );
+      return;
+    }
+    setState(() => _isLiveGpsSharing = true);
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Live device GPS sharing started!'),
+        ),
+      );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +166,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                     ),
                   ),
                   const Spacer(),
+                  NotificationBellButton(iconColor: muteCol),
                   IconButton(
                     tooltip: 'Sign Out',
                     icon: Icon(Icons.logout_rounded, size: 20, color: muteCol),
@@ -325,7 +372,59 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                       'Destination: ${order.address ?? 'Standard Delivery'}',
                       style: GoogleFonts.figtree(fontSize: 13, fontWeight: FontWeight.w600, color: inkCol),
                     ),
+                    Text(
+                      (order.deliveryLat != null && order.deliveryLng != null)
+                          ? 'GPS Pin: ${order.deliveryLat!.toStringAsFixed(5)}, ${order.deliveryLng!.toStringAsFixed(5)}'
+                          : 'GPS Pin: Not available on order',
+                      style: GoogleFonts.figtree(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: (order.deliveryLat != null && order.deliveryLng != null)
+                            ? muteCol
+                            : AppColors.bad,
+                      ),
+                    ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final mapsUrl = DriverNotifier.googleMapsNavigationUrl(order);
+                  if (mapsUrl == null) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                        ..removeCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'No GPS coordinates attached to this delivery order. Contact staff to confirm address.',
+                            ),
+                          ),
+                        );
+                    }
+                    return;
+                  }
+                  final opened = await openExternalUrl(mapsUrl, newTab: true);
+                  if (!opened && context.mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..removeCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Open Maps: ${order.deliveryLat!.toStringAsFixed(5)}, ${order.deliveryLng!.toStringAsFixed(5)}',
+                          ),
+                        ),
+                      );
+                  }
+                },
+                icon: const Icon(Icons.directions_rounded, size: 16),
+                label: Text(
+                  'Navigate',
+                  style: GoogleFonts.figtree(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -372,6 +471,30 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
               ),
               const SizedBox(height: 8),
               Text('Items: ${order.items.map((i) => '${i.qty}x ${i.name}').join(', ')}', style: GoogleFonts.figtree(color: muteCol, fontSize: 13)),
+              Builder(
+                builder: (context) {
+                  final primary = DriverNotifier.extractCustomerPhone(order);
+                  final backup = DriverNotifier.extractBackupPhone(order);
+                  final phoneLine = primary != null
+                      ? 'Customer Phone: $primary${backup != null && backup != primary ? ' (Backup: $backup)' : ''}'
+                      : (backup != null
+                          ? 'Backup Phone: $backup'
+                          : 'Customer Phone: Not provided');
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      phoneLine,
+                      style: GoogleFonts.figtree(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: (primary != null || backup != null)
+                            ? inkCol
+                            : AppColors.bad,
+                      ),
+                    ),
+                  );
+                },
+              ),
               if ((order.note ?? '').isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text('Note: ${order.note}', style: GoogleFonts.figtree(fontSize: 12, color: AppColors.crema)),
@@ -390,13 +513,15 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                         final targetPhone = primary ?? backup;
                         if (targetPhone == null || targetPhone.isEmpty) {
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'No customer phone listed on ${order.userName}\'s delivery note.',
+                            ScaffoldMessenger.of(context)
+                              ..removeCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'No customer phone available for ${order.userName.isNotEmpty ? order.userName : 'this customer'}.',
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
                           }
                           return;
                         }
@@ -405,13 +530,15 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                           newTab: false,
                         );
                         if (!launched && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Customer phone: $targetPhone${backup != null && backup != targetPhone ? ' (Backup: $backup)' : ''}',
+                          ScaffoldMessenger.of(context)
+                            ..removeCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Customer phone: $targetPhone${backup != null && backup != targetPhone ? ' (Backup: $backup)' : ''}',
+                                ),
                               ),
-                            ),
-                          );
+                            );
                         }
                       },
                     ),
@@ -426,7 +553,11 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                           await ref.read(driverProvider).advanceRiderGps(order);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Live GPS location updated on map!')),
+                              const SnackBar(
+                                content: Text(
+                                  'Simulated rider pin moved closer on customer tracking map!',
+                                ),
+                              ),
                             );
                           }
                         } catch (e) {
@@ -440,6 +571,51 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              if (order.status == OrderStatus.outForDelivery) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Share Live Device GPS',
+                              style: GoogleFonts.figtree(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: inkCol,
+                              ),
+                            ),
+                            Text(
+                              _isLiveGpsSharing
+                                  ? 'Streaming live location to customer tracking map'
+                                  : 'Enable automatic GPS updates while driving',
+                              style: GoogleFonts.figtree(
+                                fontSize: 11.5,
+                                color: muteCol,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch.adaptive(
+                        key: const Key('driver_live_gps_switch'),
+                        value: _isLiveGpsSharing,
+                        activeTrackColor: Colors.green,
+                        onChanged: (_) => _toggleLiveGps(order),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
+              Text(
+                'Use Navigate for Google Maps directions. Advance GPS simulates moving your live rider pin toward the drop-off on the customer tracking map.',
+                style: GoogleFonts.figtree(fontSize: 11, color: muteCol),
               ),
               const SizedBox(height: 10),
               if (order.status == OrderStatus.outForDelivery)
@@ -459,8 +635,12 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                                   order.id,
                                   driverId: driverUid,
                                 );
+                            await ref.read(driverProvider).stopLiveGpsTracking();
                             if (!mounted) return;
-                            setState(() => _activeOrderId = null);
+                            setState(() {
+                              _isLiveGpsSharing = false;
+                              _activeOrderId = null;
+                            });
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(

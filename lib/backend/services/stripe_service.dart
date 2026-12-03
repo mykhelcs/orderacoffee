@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,6 +35,8 @@ class StripeConfig {
 
   static const String _prefsSecretKey = 'cafego_stripe_secret_key';
   static const String _prefsPublicKey = 'cafego_stripe_public_key';
+  static const MethodChannel _platformChannel =
+      MethodChannel('orderacoffee/stripe_config');
   static String _runtimeSecretKey = '';
   static String _runtimePublicKey = '';
 
@@ -102,6 +106,46 @@ class StripeConfig {
     _runtimeSecretKey = '';
     _runtimePublicKey = '';
   }
+
+  /// Loads Stripe keys from Android host `BuildConfig` (`.env`) when `--dart-define`
+  /// values were not provided, plus any persisted runtime keys.
+  static Future<void> loadPlatformDefaults() async {
+    await loadRuntimeKeys();
+    if (isLiveFrontendReady || kIsWeb) return;
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final raw = await _platformChannel.invokeMapMethod<String, dynamic>(
+        'getStripeConfig',
+      );
+      if (raw == null) return;
+      final pk = (raw['publicKey'] as String? ?? '').trim();
+      final sk = (raw['secretKey'] as String? ?? '').trim();
+      if (_runtimePublicKey.isEmpty && publicKey.isEmpty && pk.isNotEmpty) {
+        _runtimePublicKey = pk;
+      }
+      if (_runtimeSecretKey.isEmpty && secretKey.isEmpty && sk.isNotEmpty) {
+        _runtimeSecretKey = sk;
+      }
+    } catch (_) {
+      // Safe no-op in widget/unit tests or unsupported hosts.
+    }
+  }
+}
+
+class StripeRefundResult {
+  const StripeRefundResult({
+    required this.succeeded,
+    this.refundId,
+    this.status = 'succeeded',
+    this.failureReason,
+    this.isSimulated = false,
+  });
+
+  final bool succeeded;
+  final String? refundId;
+  final String status;
+  final String? failureReason;
+  final bool isSimulated;
 }
 
 class StripePaymentIntentResult {
@@ -338,6 +382,89 @@ class StripeService {
       paymentStatus: PaymentStatus.pending,
       rawStatus: 'unknown',
     );
+  }
+
+  /// Issues a real refund via `POST /v1/refunds` when configured with a real
+  /// Stripe PaymentIntent/Charge ID, or returns a simulated refund in Sandbox mode.
+  Future<StripeRefundResult> createRefund({
+    required String orderId,
+    String? paymentIntentId,
+    String? chargeId,
+    required int amountCentavos,
+  }) async {
+    final cleanIntent = (paymentIntentId ?? '').trim();
+    final cleanCharge = (chargeId ?? '').trim();
+    final isSimulatedId = (cleanIntent.isEmpty && cleanCharge.isEmpty) ||
+        cleanIntent.startsWith('pi_test_') ||
+        cleanIntent.startsWith('sandbox_') ||
+        cleanCharge.startsWith('sandbox_');
+
+    if (!StripeConfig.isConfigured || isSimulatedId) {
+      return StripeRefundResult(
+        succeeded: true,
+        refundId: 're_sandbox_${orderId}_${DateTime.now().millisecondsSinceEpoch}',
+        status: 'succeeded',
+        isSimulated: true,
+      );
+    }
+
+    final params = <String, String>{
+      if (cleanIntent.isNotEmpty)
+        'payment_intent': cleanIntent
+      else
+        'charge': cleanCharge,
+      if (amountCentavos > 0) 'amount': '$amountCentavos',
+      'metadata[orderId]': orderId,
+    };
+
+    try {
+      final response = await _httpClient.post(
+        Uri.parse('${StripeConfig.apiBaseUrl}/refunds'),
+        headers: {
+          'Authorization': 'Bearer ${StripeConfig.effectiveSecretKey}',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Accept': 'application/json',
+          'Idempotency-Key': 'cafego_re_$orderId',
+        },
+        body: Uri(queryParameters: params).query,
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final refundId = decoded['id'] as String?;
+        final status = (decoded['status'] as String? ?? 'succeeded').toLowerCase();
+        if (status == 'succeeded' || status == 'pending') {
+          return StripeRefundResult(
+            succeeded: true,
+            refundId: refundId,
+            status: status,
+            isSimulated: false,
+          );
+        }
+        return StripeRefundResult(
+          succeeded: false,
+          refundId: refundId,
+          status: status,
+          failureReason: 'Stripe refund returned status "$status".',
+          isSimulated: false,
+        );
+      }
+
+      final errMsg = _extractApiError(response.body, response.statusCode);
+      return StripeRefundResult(
+        succeeded: false,
+        status: 'failed',
+        failureReason: errMsg,
+        isSimulated: false,
+      );
+    } catch (e) {
+      return StripeRefundResult(
+        succeeded: false,
+        status: 'failed',
+        failureReason: 'Network error requesting Stripe refund: $e',
+        isSimulated: false,
+      );
+    }
   }
 
   /// Cancels an active PaymentIntent if the customer cancels before paying.

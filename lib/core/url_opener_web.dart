@@ -1,4 +1,8 @@
 import 'dart:js_interop';
+import 'package:flutter/widgets.dart';
+
+@visibleForTesting
+Future<bool> Function(String url)? externalUrlLauncherOverride;
 
 @JS('window.open')
 external JSAny? _jsWindowOpen(String url, String target);
@@ -11,6 +15,9 @@ external void _jsLocationAssign(String url);
 Future<bool> openExternalUrl(String url, {bool newTab = true}) async {
   final clean = url.trim();
   if (clean.isEmpty) return false;
+  if (externalUrlLauncherOverride != null) {
+    return externalUrlLauncherOverride!(clean);
+  }
   try {
     if (newTab) {
       final win = _jsWindowOpen(clean, '_blank');

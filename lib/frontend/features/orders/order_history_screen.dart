@@ -13,7 +13,7 @@ import '../cart/cart_provider.dart';
 import '../menu/menu_provider.dart';
 import 'orders_provider.dart';
 
-enum _OrderListFilter { all, active, past }
+enum _OrderListFilter { all, active, past, cancelled }
 
 class OrderHistoryScreen extends ConsumerStatefulWidget {
   const OrderHistoryScreen({super.key});
@@ -93,6 +93,12 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
         _sortedNewestFirst(activeAsync.valueOrNull ?? const <Order>[]);
     final historyOrders =
         _sortedNewestFirst(historyAsync.valueOrNull ?? const <Order>[]);
+    final completedOrders = historyOrders
+        .where((o) => o.status != OrderStatus.cancelled)
+        .toList();
+    final cancelledOrders = historyOrders
+        .where((o) => o.status == OrderStatus.cancelled)
+        .toList();
     final menuItems = ref.watch(menuStreamProvider).valueOrNull ?? const [];
 
     if (activeAsync.isLoading &&
@@ -137,9 +143,14 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
       );
     }
 
-    final totalCount = activeOrders.length + historyOrders.length;
-    final showActive = _filter != _OrderListFilter.past;
-    final showPast = _filter != _OrderListFilter.active;
+    final totalCount =
+        activeOrders.length + completedOrders.length + cancelledOrders.length;
+    final showActive =
+        _filter == _OrderListFilter.all || _filter == _OrderListFilter.active;
+    final showPast =
+        _filter == _OrderListFilter.all || _filter == _OrderListFilter.past;
+    final showCancelled = _filter == _OrderListFilter.all ||
+        _filter == _OrderListFilter.cancelled;
 
     Widget buildFilterChip(
       _OrderListFilter value,
@@ -185,7 +196,11 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
             ),
             buildFilterChip(
               _OrderListFilter.past,
-              'Past (${historyOrders.length})',
+              'Past (${completedOrders.length})',
+            ),
+            buildFilterChip(
+              _OrderListFilter.cancelled,
+              'Cancelled (${cancelledOrders.length})',
             ),
           ],
         ),
@@ -215,10 +230,10 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
             ),
           ),
         ],
-        if (showPast && historyOrders.isNotEmpty) ...[
+        if (showPast && completedOrders.isNotEmpty) ...[
           ..._buildOrderSection(
-            title: 'Order History (${historyOrders.length})',
-            orders: historyOrders,
+            title: 'Order History (${completedOrders.length})',
+            orders: completedOrders,
             menuItems: menuItems,
             showAll: _showAllPast,
             onToggleShowAll: () => setState(() => _showAllPast = !_showAllPast),
@@ -226,13 +241,37 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
             muteCol: muteCol,
             cardBg: cardBg,
           ),
+          const SizedBox(height: 10),
         ] else if (_filter == _OrderListFilter.past &&
-            historyOrders.isEmpty) ...[
+            completedOrders.isEmpty) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
                 'No past orders yet.',
+                style: GoogleFonts.figtree(fontSize: 14, color: muteCol),
+              ),
+            ),
+          ),
+        ],
+        if (showCancelled && cancelledOrders.isNotEmpty) ...[
+          ..._buildOrderSection(
+            title: 'Cancelled Orders (${cancelledOrders.length})',
+            orders: cancelledOrders,
+            menuItems: menuItems,
+            showAll: _showAllPast,
+            onToggleShowAll: () => setState(() => _showAllPast = !_showAllPast),
+            inkCol: inkCol,
+            muteCol: muteCol,
+            cardBg: cardBg,
+          ),
+        ] else if (_filter == _OrderListFilter.cancelled &&
+            cancelledOrders.isEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text(
+                'No cancelled orders.',
                 style: GoogleFonts.figtree(fontSize: 14, color: muteCol),
               ),
             ),

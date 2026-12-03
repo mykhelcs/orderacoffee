@@ -129,6 +129,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(OrderCard), findsNWidgets(2));
     expect(find.text('Caffe Mocha'), findsNothing);
+    expect(find.text('Cancelled (0)'), findsOneWidget);
+  });
+
+  testWidgets(
+      'OrderHistoryScreen shows dedicated Cancelled chip and section with cancel reason and refund status',
+      (tester) async {
+    final cancelledOrder = Order(
+      id: 'canc001',
+      userId: 'preview-cust-multi-1',
+      userName: 'Marco',
+      items: const [
+        OrderItem(itemId: 'lat', name: 'Spanish Latte', qty: 1, unitPrice: 145),
+      ],
+      total: 190,
+      type: OrderType.delivery,
+      address: 'IT Park',
+      payment: PaymentMethod.card,
+      paymentStatus: PaymentStatus.refunded,
+      refundStatus: RefundStatus.refunded,
+      refundAmount: 190,
+      cancelReason: 'Out of oat milk',
+      status: OrderStatus.cancelled,
+      createdAt: DateTime(2026, 12, 3, 12, 0),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((_) => _FixedAuthNotifier()),
+          activeOrdersStreamProvider('preview-cust-multi-1')
+              .overrideWith((_) => Stream.value(const [])),
+          orderHistoryStreamProvider('preview-cust-multi-1')
+              .overrideWith((_) => Stream.value([cancelledOrder])),
+          menuStreamProvider.overrideWith((_) => Stream.value(const [])),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: OrderHistoryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cancelled (1)'), findsOneWidget);
+    expect(find.text('Cancelled Orders (1)'), findsOneWidget);
+    expect(find.text('Reason: Out of oat milk'), findsOneWidget);
+    expect(find.text('REFUNDED ₱ 190'), findsOneWidget);
   });
 
   testWidgets(

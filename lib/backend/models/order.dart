@@ -114,6 +114,26 @@ enum PaymentStatus {
   }
 }
 
+enum RefundStatus {
+  none('none'),
+  pending('pending'),
+  refunded('refunded'),
+  failed('failed');
+
+  const RefundStatus(this.value);
+  final String value;
+
+  static RefundStatus fromString(String? val) {
+    if (val == null || val.trim().isEmpty) return RefundStatus.none;
+    return RefundStatus.values.firstWhere(
+      (s) =>
+          s.value.toLowerCase() == val.trim().toLowerCase() ||
+          s.name.toLowerCase() == val.trim().toLowerCase(),
+      orElse: () => RefundStatus.none,
+    );
+  }
+}
+
 class OrderItem {
   const OrderItem({
     required this.itemId,
@@ -201,6 +221,8 @@ class OrderDraft {
     required this.userId,
     required this.userName,
     this.userEmail,
+    this.customerPhone,
+    this.customerBackupPhone,
     required this.items,
     required this.type,
     this.tableNo,
@@ -226,6 +248,7 @@ class OrderDraft {
     this.branchLng,
     this.deliveryLat,
     this.deliveryLng,
+    this.deliveryPoolOpen = false,
     this.riderLat,
     this.riderLng,
     this.driverId,
@@ -241,6 +264,8 @@ class OrderDraft {
   final String userId;
   final String userName;
   final String? userEmail;
+  final String? customerPhone;
+  final String? customerBackupPhone;
   final List<OrderItem> items;
   final OrderType type;
   final String? tableNo;
@@ -266,6 +291,7 @@ class OrderDraft {
   final double? branchLng;
   final double? deliveryLat;
   final double? deliveryLng;
+  final bool deliveryPoolOpen;
   final double? riderLat;
   final double? riderLng;
   final String? driverId;
@@ -319,6 +345,10 @@ class OrderDraft {
       'userId': userId,
       'userName': userName,
       if (userEmail != null && userEmail!.isNotEmpty) 'userEmail': userEmail,
+      if (customerPhone != null && customerPhone!.trim().isNotEmpty)
+        'customerPhone': customerPhone!.trim(),
+      if (customerBackupPhone != null && customerBackupPhone!.trim().isNotEmpty)
+        'customerBackupPhone': customerBackupPhone!.trim(),
       'items': items.map((i) => i.toMap()).toList(),
       'subtotal': subtotal,
       'deliveryFee': deliveryFee,
@@ -352,6 +382,7 @@ class OrderDraft {
       if (branchLng != null) 'branchLng': branchLng,
       if (deliveryLat != null) 'deliveryLat': deliveryLat,
       if (deliveryLng != null) 'deliveryLng': deliveryLng,
+      'deliveryPoolOpen': deliveryPoolOpen,
       if (riderLat != null) 'riderLat': riderLat,
       if (riderLng != null) 'riderLng': riderLng,
       if (driverId != null) 'driverId': driverId,
@@ -372,6 +403,8 @@ class Order {
     required this.userId,
     required this.userName,
     this.userEmail,
+    this.customerPhone,
+    this.customerBackupPhone,
     required this.items,
     required this.total,
     required this.type,
@@ -399,6 +432,7 @@ class Order {
     this.branchLng,
     this.deliveryLat,
     this.deliveryLng,
+    this.deliveryPoolOpen = false,
     this.riderLat,
     this.riderLng,
     this.driverId,
@@ -409,6 +443,15 @@ class Order {
     this.tableReleased = false,
     this.pickupTime,
     this.serveware,
+    this.cancelledAt,
+    this.cancelledBy,
+    this.cancelledByRole,
+    this.cancelReason,
+    this.refundStatus = RefundStatus.none,
+    this.refundAmount,
+    this.refundedAt,
+    this.refundId,
+    this.refundFailureReason,
     this.receiptSentTo,
     this.receiptSentAt,
     this.receiptEmailStatus,
@@ -420,6 +463,8 @@ class Order {
   final String userId;
   final String userName;
   final String? userEmail;
+  final String? customerPhone;
+  final String? customerBackupPhone;
   final List<OrderItem> items;
   final double total;
   final OrderType type;
@@ -447,6 +492,7 @@ class Order {
   final double? branchLng;
   final double? deliveryLat;
   final double? deliveryLng;
+  final bool deliveryPoolOpen;
   final double? riderLat;
   final double? riderLng;
   final String? driverId;
@@ -457,11 +503,36 @@ class Order {
   final bool tableReleased;
   final String? pickupTime;
   final String? serveware;
+  final DateTime? cancelledAt;
+  final String? cancelledBy;
+  final String? cancelledByRole;
+  final String? cancelReason;
+  final RefundStatus refundStatus;
+  final double? refundAmount;
+  final DateTime? refundedAt;
+  final String? refundId;
+  final String? refundFailureReason;
   final String? receiptSentTo;
   final DateTime? receiptSentAt;
   final String? receiptEmailStatus;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+
+  bool get isEligibleForRefund =>
+      payment.isOnlinePayment &&
+      paymentStatus == PaymentStatus.paid &&
+      (refundStatus == RefundStatus.none || refundStatus == RefundStatus.failed);
+
+  bool get isRefundCompleted =>
+      refundStatus == RefundStatus.refunded ||
+      paymentStatus == PaymentStatus.refunded;
+
+  bool get canCustomerCancel => status == OrderStatus.received;
+
+  bool get canStaffCancel =>
+      status == OrderStatus.received ||
+      status == OrderStatus.preparing ||
+      status == OrderStatus.ready;
 
   bool get isReceiptEmailed =>
       receiptEmailStatus == 'sent' &&
@@ -551,6 +622,8 @@ class Order {
       userId: map['userId'] as String? ?? '',
       userName: map['userName'] as String? ?? '',
       userEmail: map['userEmail'] as String?,
+      customerPhone: map['customerPhone'] as String?,
+      customerBackupPhone: map['customerBackupPhone'] as String?,
       items: items,
       subtotal: (map['subtotal'] as num?)?.toDouble(),
       deliveryFee: (map['deliveryFee'] as num?)?.toDouble() ?? 0.0,
@@ -580,6 +653,7 @@ class Order {
       branchLng: (map['branchLng'] as num?)?.toDouble(),
       deliveryLat: (map['deliveryLat'] as num?)?.toDouble(),
       deliveryLng: (map['deliveryLng'] as num?)?.toDouble(),
+      deliveryPoolOpen: map['deliveryPoolOpen'] as bool? ?? false,
       riderLat: (map['riderLat'] as num?)?.toDouble(),
       riderLng: (map['riderLng'] as num?)?.toDouble(),
       driverId: map['driverId'] as String?,
@@ -590,6 +664,15 @@ class Order {
       tableReleased: map['tableReleased'] as bool? ?? false,
       pickupTime: map['pickupTime'] as String?,
       serveware: map['serveware'] as String?,
+      cancelledAt: parseDate(map['cancelledAt']),
+      cancelledBy: map['cancelledBy'] as String?,
+      cancelledByRole: map['cancelledByRole'] as String?,
+      cancelReason: map['cancelReason'] as String?,
+      refundStatus: RefundStatus.fromString(map['refundStatus'] as String?),
+      refundAmount: (map['refundAmount'] as num?)?.toDouble(),
+      refundedAt: parseDate(map['refundedAt']),
+      refundId: map['refundId'] as String?,
+      refundFailureReason: map['refundFailureReason'] as String?,
       receiptSentTo: map['receiptSentTo'] as String?,
       receiptSentAt: parseDate(map['receiptSentAt']),
       receiptEmailStatus: map['receiptEmailStatus'] as String?,
@@ -603,6 +686,10 @@ class Order {
       'userId': userId,
       'userName': userName,
       if (userEmail != null && userEmail!.isNotEmpty) 'userEmail': userEmail,
+      if (customerPhone != null && customerPhone!.isNotEmpty)
+        'customerPhone': customerPhone,
+      if (customerBackupPhone != null && customerBackupPhone!.isNotEmpty)
+        'customerBackupPhone': customerBackupPhone,
       'items': items.map((i) => i.toMap()).toList(),
       'subtotal': computedSubtotal,
       'deliveryFee': deliveryFee,
@@ -636,6 +723,7 @@ class Order {
       if (branchLng != null) 'branchLng': branchLng,
       if (deliveryLat != null) 'deliveryLat': deliveryLat,
       if (deliveryLng != null) 'deliveryLng': deliveryLng,
+      'deliveryPoolOpen': deliveryPoolOpen,
       if (riderLat != null) 'riderLat': riderLat,
       if (riderLng != null) 'riderLng': riderLng,
       if (driverId != null) 'driverId': driverId,
@@ -646,6 +734,16 @@ class Order {
       'tableReleased': tableReleased,
       if (pickupTime != null) 'pickupTime': pickupTime,
       if (serveware != null) 'serveware': serveware,
+      if (cancelledAt != null) 'cancelledAt': Timestamp.fromDate(cancelledAt!),
+      if (cancelledBy != null) 'cancelledBy': cancelledBy,
+      if (cancelledByRole != null) 'cancelledByRole': cancelledByRole,
+      if (cancelReason != null) 'cancelReason': cancelReason,
+      if (refundStatus != RefundStatus.none) 'refundStatus': refundStatus.value,
+      if (refundAmount != null) 'refundAmount': refundAmount,
+      if (refundedAt != null) 'refundedAt': Timestamp.fromDate(refundedAt!),
+      if (refundId != null) 'refundId': refundId,
+      if (refundFailureReason != null)
+        'refundFailureReason': refundFailureReason,
       if (receiptSentTo != null) 'receiptSentTo': receiptSentTo,
       if (receiptSentAt != null)
         'receiptSentAt': Timestamp.fromDate(receiptSentAt!),
@@ -661,6 +759,8 @@ class Order {
     String? userId,
     String? userName,
     String? userEmail,
+    String? customerPhone,
+    String? customerBackupPhone,
     List<OrderItem>? items,
     double? subtotal,
     double? deliveryFee,
@@ -688,6 +788,7 @@ class Order {
     double? branchLng,
     double? deliveryLat,
     double? deliveryLng,
+    bool? deliveryPoolOpen,
     double? riderLat,
     double? riderLng,
     String? driverId,
@@ -698,6 +799,15 @@ class Order {
     bool? tableReleased,
     String? pickupTime,
     String? serveware,
+    DateTime? cancelledAt,
+    String? cancelledBy,
+    String? cancelledByRole,
+    String? cancelReason,
+    RefundStatus? refundStatus,
+    double? refundAmount,
+    DateTime? refundedAt,
+    String? refundId,
+    String? refundFailureReason,
     String? receiptSentTo,
     DateTime? receiptSentAt,
     String? receiptEmailStatus,
@@ -709,6 +819,8 @@ class Order {
       userId: userId ?? this.userId,
       userName: userName ?? this.userName,
       userEmail: userEmail ?? this.userEmail,
+      customerPhone: customerPhone ?? this.customerPhone,
+      customerBackupPhone: customerBackupPhone ?? this.customerBackupPhone,
       items: items ?? this.items,
       subtotal: subtotal ?? this.subtotal,
       deliveryFee: deliveryFee ?? this.deliveryFee,
@@ -739,6 +851,7 @@ class Order {
       branchLng: branchLng ?? this.branchLng,
       deliveryLat: deliveryLat ?? this.deliveryLat,
       deliveryLng: deliveryLng ?? this.deliveryLng,
+      deliveryPoolOpen: deliveryPoolOpen ?? this.deliveryPoolOpen,
       riderLat: riderLat ?? this.riderLat,
       riderLng: riderLng ?? this.riderLng,
       driverId: driverId ?? this.driverId,
@@ -749,6 +862,15 @@ class Order {
       tableReleased: tableReleased ?? this.tableReleased,
       pickupTime: pickupTime ?? this.pickupTime,
       serveware: serveware ?? this.serveware,
+      cancelledAt: cancelledAt ?? this.cancelledAt,
+      cancelledBy: cancelledBy ?? this.cancelledBy,
+      cancelledByRole: cancelledByRole ?? this.cancelledByRole,
+      cancelReason: cancelReason ?? this.cancelReason,
+      refundStatus: refundStatus ?? this.refundStatus,
+      refundAmount: refundAmount ?? this.refundAmount,
+      refundedAt: refundedAt ?? this.refundedAt,
+      refundId: refundId ?? this.refundId,
+      refundFailureReason: refundFailureReason ?? this.refundFailureReason,
       receiptSentTo: receiptSentTo ?? this.receiptSentTo,
       receiptSentAt: receiptSentAt ?? this.receiptSentAt,
       receiptEmailStatus: receiptEmailStatus ?? this.receiptEmailStatus,

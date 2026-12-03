@@ -93,6 +93,15 @@ class OrderCard extends StatelessWidget {
     final nextLabel = _nextStatusValue();
     final isPendingPayment = order.status == OrderStatus.received &&
         order.paymentStatus != PaymentStatus.paid;
+    final refundBadgeText = switch (order.refundStatus) {
+      RefundStatus.refunded =>
+        'REFUNDED ${peso(order.refundAmount ?? order.total)}',
+      RefundStatus.pending => 'REFUND PENDING',
+      RefundStatus.failed => 'REFUND FAILED',
+      RefundStatus.none => order.paymentStatus == PaymentStatus.refunded
+          ? 'REFUNDED ${peso(order.refundAmount ?? order.total)}'
+          : null,
+    };
     final formattedDate = order.createdAt != null
         ? DateFormat('MMM d, h:mm a').format(order.createdAt!)
         : null;
@@ -162,6 +171,45 @@ class OrderCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (order.status == OrderStatus.cancelled) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.bad.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.bad.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if ((order.cancelReason ?? '').trim().isNotEmpty)
+                      Text(
+                        'Cancelled (${(order.cancelledByRole ?? 'system').toUpperCase()}): ${order.cancelReason}',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.bad,
+                        ),
+                      ),
+                    if (refundBadgeText != null)
+                      Text(
+                        refundBadgeText,
+                        style: GoogleFonts.figtree(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: order.refundStatus == RefundStatus.failed
+                              ? AppColors.bad
+                              : AppColors.ok,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
               if (nextLabel != null && onAdvance != null) ...[
               const SizedBox(height: 12),
               BrandButton(
@@ -173,7 +221,7 @@ class OrderCard extends StatelessWidget {
             if ((onMarkPaid != null &&
                     order.paymentStatus != PaymentStatus.paid &&
                     order.status != OrderStatus.cancelled) ||
-                (onCancel != null && order.status == OrderStatus.received) ||
+                (onCancel != null && order.canStaffCancel) ||
                 (onUpdateRiderGps != null &&
                     order.type == OrderType.delivery &&
                     (order.status == OrderStatus.ready ||
@@ -191,7 +239,7 @@ class OrderCard extends StatelessWidget {
                       icon: Icons.payments_outlined,
                       onPressed: onMarkPaid,
                     ),
-                  if (onCancel != null && order.status == OrderStatus.received)
+                  if (onCancel != null && order.canStaffCancel)
                     GhostButton(
                       label: 'Cancel order',
                       onPressed: onCancel,
@@ -293,6 +341,28 @@ class OrderCard extends StatelessWidget {
                 activeIndex: _activeStepIndex,
                 isDelivery: order.type == OrderType.delivery,
               ),
+            ] else if (order.status == OrderStatus.cancelled) ...[
+              const SizedBox(height: 8),
+              if ((order.cancelReason ?? '').trim().isNotEmpty)
+                Text(
+                  'Reason: ${order.cancelReason}',
+                  style: GoogleFonts.figtree(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.bad,
+                  ),
+                ),
+              if (refundBadgeText != null)
+                Text(
+                  refundBadgeText,
+                  style: GoogleFonts.figtree(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: order.refundStatus == RefundStatus.failed
+                        ? AppColors.bad
+                        : AppColors.ok,
+                  ),
+                ),
             ],
             const SizedBox(height: 12),
             Divider(height: 1, color: lineCol),

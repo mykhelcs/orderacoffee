@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:orderacoffee/backend/models/app_notification.dart';
 import 'package:orderacoffee/backend/models/menu_item.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/models/user_profile.dart';
+import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/repositories/reports_repository.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import '../auth/auth_provider.dart';
@@ -94,10 +97,30 @@ class AdminNotifier {
         .markPaymentPaid(orderId, handledBy: adminUid);
   }
 
-  Future<void> cancelOrder(String orderId) async {
-    await _ref.read(orderRepositoryProvider).cancelOrderAsStaff(orderId);
+  Future<CancelOrderResult> cancelOrder(
+    String orderId, {
+    String cancelReason = 'Cancelled by admin',
+    bool simulateRefundFailure = false,
+  }) async {
+    final adminUid = _ref.read(authProvider).profile?.uid ?? 'admin';
+    final result = await _ref.read(ordersProvider.notifier).cancelOrderWithReason(
+          orderId,
+          cancelReason: cancelReason,
+          asStaff: true,
+          cancelledBy: adminUid,
+          cancelledByRole: 'admin',
+          simulateRefundFailure: simulateRefundFailure,
+        );
     _ref.invalidate(completedTodayProvider);
     _ref.invalidate(topSellingItemsProvider);
+    return result;
+  }
+
+  Future<CancelOrderResult> retryRefund(String orderId) async {
+    final result = await _ref.read(ordersProvider.notifier).retryRefund(orderId);
+    _ref.invalidate(completedTodayProvider);
+    _ref.invalidate(topSellingItemsProvider);
+    return result;
   }
 
   Future<void> assignDriver(
@@ -106,12 +129,38 @@ class AdminNotifier {
     required String driverName,
     String? driverPhone,
   }) async {
-    await _ref.read(orderRepositoryProvider).assignDriver(
-          orderId,
-          driverId: driverId,
-          driverName: driverName,
-          driverPhone: driverPhone,
-        );
+    final repo = _ref.read(orderRepositoryProvider);
+    String? prevDriverId;
+    try {
+      final before = await repo.getOrder(orderId);
+      prevDriverId = before.driverId;
+    } catch (_) {}
+
+    await repo.assignDriver(
+      orderId,
+      driverId: driverId,
+      driverName: driverName,
+      driverPhone: driverPhone,
+    );
+
+    unawaited(() async {
+      try {
+        final after = await repo.getOrder(orderId);
+        await _ref
+            .read(notificationEventRepositoryProvider)
+            .dispatchOrderEventNotifications(
+              order: after,
+              eventType: (prevDriverId != null &&
+                      prevDriverId.isNotEmpty &&
+                      prevDriverId != driverId)
+                  ? NotificationEventType.driverReassigned
+                  : NotificationEventType.driverAssigned,
+              actorId: _ref.read(authProvider).profile?.uid,
+              actorRole: _ref.read(authProvider).profile?.role ?? 'admin',
+              previousDriverId: prevDriverId,
+            );
+      } catch (_) {}
+    }());
   }
 
   Future<void> advanceRiderGps(Order order) async {

@@ -11,6 +11,7 @@ import 'package:orderacoffee/frontend/features/admin/admin_provider.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
+import 'package:orderacoffee/frontend/widgets/cancel_order_dialog.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
 import 'package:orderacoffee/frontend/widgets/status_badge.dart';
 
@@ -589,41 +590,83 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                             ),
                             const SizedBox(width: 8),
                           ],
-                          if (_currentOrder.status == OrderStatus.received ||
-                              _currentOrder.status == OrderStatus.preparing)
+                          if (_currentOrder.canStaffCancel)
                             Expanded(
                               child: GhostButton(
                                 label: 'Cancel Order',
                                 onPressed: () async {
-                                  final confirm = await showDialog<bool>(
-                                    context: context,
-                                    builder: (c) => AlertDialog(
-                                      title: const Text('Confirm Cancellation'),
-                                      content: Text('Cancel order for $displayName?'),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(c, false),
-                                          child: const Text('No'),
-                                        ),
-                                        TextButton(
-                                          style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                                          onPressed: () => Navigator.pop(c, true),
-                                          child: const Text('Yes, Cancel'),
-                                        ),
-                                      ],
-                                    ),
+                                  final reason = await showCancelOrderDialog(
+                                    context,
+                                    order: _currentOrder,
+                                    isStaffOrAdmin: true,
                                   );
-                                  if (confirm == true) {
-                                    await ref.read(adminProvider).cancelOrder(_currentOrder.id);
+                                  if (reason == null) return;
+                                  try {
+                                    final res = await ref
+                                        .read(adminProvider)
+                                        .cancelOrder(
+                                          _currentOrder.id,
+                                          cancelReason: reason,
+                                        );
                                     if (mounted) {
                                       setState(() {
-                                        _currentOrder = _currentOrder.copyWith(
-                                          status: OrderStatus.cancelled,
-                                        );
+                                        _currentOrder = res.order;
                                       });
                                     }
                                     if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            res.refundProcessed
+                                                ? 'Order cancelled & refunded ${peso(res.refundAmount ?? _currentOrder.total)}.'
+                                                : 'Order cancelled.',
+                                          ),
+                                        ),
+                                      );
                                       Navigator.pop(context);
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Unable to cancel order: $e'),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                            )
+                          else if (_currentOrder.status == OrderStatus.cancelled &&
+                              _currentOrder.refundStatus == RefundStatus.failed)
+                            Expanded(
+                              child: GhostButton(
+                                label: 'Retry Refund',
+                                icon: Icons.currency_exchange_rounded,
+                                onPressed: () async {
+                                  try {
+                                    final res = await ref
+                                        .read(adminProvider)
+                                        .retryRefund(_currentOrder.id);
+                                    if (mounted) {
+                                      setState(() => _currentOrder = res.order);
+                                    }
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            res.refundProcessed
+                                                ? 'Refund of ${peso(res.refundAmount ?? _currentOrder.total)} completed.'
+                                                : 'Refund retry failed.',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('$e')),
+                                      );
                                     }
                                   }
                                 },

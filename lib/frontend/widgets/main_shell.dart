@@ -7,6 +7,7 @@ import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/cart/cart_provider.dart';
 import 'app_logo.dart';
+import 'notification_bell_button.dart';
 
 /// Provider for toggling between Light and Dark mode.
 final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.light);
@@ -25,11 +26,11 @@ class MainShell extends ConsumerWidget {
     if (location.startsWith('/cart')) return 1;
     if (location.startsWith('/orders') || location.startsWith('/order')) return 2;
     if (location.startsWith('/profile')) return 3;
-    if (location.startsWith('/admin')) return 4;
+    if (location.startsWith('/admin') || location.startsWith('/staff')) return 4;
     return -1;
   }
 
-  void _onItemTapped(int index, BuildContext context) {
+  void _onItemTapped(int index, BuildContext context, {bool isAdmin = false}) {
     switch (index) {
       case 0:
         context.go('/');
@@ -44,7 +45,7 @@ class MainShell extends ConsumerWidget {
         context.go('/profile');
         break;
       case 4:
-        context.go('/admin');
+        context.go(isAdmin ? '/admin' : '/staff');
         break;
     }
   }
@@ -65,7 +66,9 @@ class MainShell extends ConsumerWidget {
     final selectedIndex = _calculateSelectedIndex(context);
     final currentThemeMode = ref.watch(themeModeProvider);
     final authState = ref.watch(authProvider);
-    final isStaff = authState.isAdmin || authState.profile?.role == 'staff';
+    final role = authState.profile?.role.trim().toLowerCase() ?? 'customer';
+    final isAdmin = authState.isAdmin || role == 'admin';
+    final isStaff = isAdmin || role == 'staff';
 
     return Scaffold(
       backgroundColor: bgCol,
@@ -79,44 +82,51 @@ class MainShell extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const AppLogo(showSubtitle: false),
-                  InkWell(
-                    onTap: () {
-                      ref.read(themeModeProvider.notifier).state =
-                          currentThemeMode == ThemeMode.light
-                              ? ThemeMode.dark
-                              : ThemeMode.light;
-                    },
-                    borderRadius: BorderRadius.circular(99),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cardBg,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      NotificationBellButton(iconColor: inkCol),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () {
+                          ref.read(themeModeProvider.notifier).state =
+                              currentThemeMode == ThemeMode.light
+                                  ? ThemeMode.dark
+                                  : ThemeMode.light;
+                        },
                         borderRadius: BorderRadius.circular(99),
-                        border: Border.all(color: lineCol),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                            size: 15,
-                            color: brandCol,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            isDark ? 'Light' : 'Espresso',
-                            style: GoogleFonts.figtree(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: inkCol,
-                            ),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: lineCol),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                                size: 15,
+                                color: brandCol,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                isDark ? 'Light' : 'Espresso',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: inkCol,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -173,12 +183,13 @@ class MainShell extends ConsumerWidget {
                   ),
                   if (isStaff)
                     _NavBarItem(
-                      label: 'Staff',
+                      label: isAdmin ? 'Admin' : 'Staff',
                       icon: Icons.dashboard_outlined,
                       isSelected: selectedIndex == 4,
                       selectedColor: brandCol,
                       unselectedColor: muteCol,
-                      onTap: () => _onItemTapped(4, context),
+                      onTap: () =>
+                          _onItemTapped(4, context, isAdmin: isAdmin),
                     ),
                 ],
               ),

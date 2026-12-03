@@ -63,6 +63,8 @@ android {
         smtpField("SMTP_PASSWORD", "")
         smtpField("SMTP_SENDER_EMAIL", "")
         smtpField("SMTP_SENDER_NAME", "CafeGO")
+        smtpField("STRIPE_PUBLIC_KEY", "")
+        smtpField("STRIPE_SECRET_KEY", "")
     }
 
     buildTypes {

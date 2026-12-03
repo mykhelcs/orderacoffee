@@ -76,6 +76,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   String _arrivalBackupPhone = '';
   bool _hasAutoDetectedDeliveryGps = false;
   bool _isLocatingGps = false;
+  bool _isGeocodingAddress = false;
+  bool _coordsExplicitlyPicked = false;
   GpsLocationStatus? _lastGpsStatus;
   String? _validationError;
 
@@ -200,6 +202,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         _isLocatingGps = false;
         _lastGpsStatus = GpsLocationStatus.success;
         _deliveryCoords = coords;
+        _coordsExplicitlyPicked = true;
         _selectedBranch = nearest;
         if (shouldReplaceAddr) {
           _addressController.text =
@@ -235,6 +238,34 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         const SnackBar(
           content: Text(
             'Unable to read GPS right now. Tap the map to pin your location or enter your address.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _geocodeTypedAddress({bool silent = false}) async {
+    final text = _addressController.text.trim();
+    if (text.isEmpty || _isGeocodingAddress) return;
+    setState(() => _isGeocodingAddress = true);
+    final coords = await ref.read(locationServiceProvider).geocodeAddress(text);
+    if (!mounted) return;
+    if (coords != null) {
+      setState(() {
+        _isGeocodingAddress = false;
+        _deliveryCoords = coords;
+        _coordsExplicitlyPicked = true;
+        _selectedBranch = LocationService.findNearestBranch(coords);
+        _validationError = null;
+      });
+      return;
+    }
+    setState(() => _isGeocodingAddress = false);
+    if (!silent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not find that address on the map. Tap the map to set your pin manually.',
           ),
         ),
       );
@@ -634,6 +665,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }).toList();
 
     try {
+      if (_selectedType == OrderType.delivery && !_coordsExplicitlyPicked) {
+        await _geocodeTypedAddress(silent: true);
+        if (!mounted) return;
+      }
       if (discount > 0 && rewardCode == null && (user?.stamps ?? 0) >= 8) {
         rewardCode = await ref.read(authProvider.notifier).redeemStamps();
         redeemedInThisAttempt = true;
@@ -642,11 +677,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final allOrdersForTable =
           ref.read(allOrdersStreamProvider).valueOrNull ?? const <Order>[];
       final resolvedTable = _resolveAvailableTable(allOrdersForTable);
+      final rawPrimaryPhone = _formatPhDisplay(user?.phone ?? '');
+      final cleanCustomerPhone = rawPrimaryPhone.trim();
+      final cleanBackupPhone = _arrivalBackupPhone.trim();
 
       final draft = OrderDraft(
         userId: userId,
         userName: userName,
         userEmail: userEmail,
+        customerPhone: cleanCustomerPhone.isNotEmpty ? cleanCustomerPhone : null,
+        customerBackupPhone: cleanBackupPhone.isNotEmpty ? cleanBackupPhone : null,
         items: orderItems,
         type: _selectedType,
         tableNo: _selectedType == OrderType.dineIn ? resolvedTable : null,
@@ -1137,10 +1177,27 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 controller: _addressController,
                 keyboardType: TextInputType.text,
                 textCapitalization: TextCapitalization.words,
-                onChanged: (_) => setState(() => _validationError = null),
-                decoration: const InputDecoration(
+                onChanged: (_) => setState(() {
+                  _validationError = null;
+                  _coordsExplicitlyPicked = false;
+                }),
+                decoration: InputDecoration(
                   hintText: 'Delivery address (Street, Barangay, Cebu City)',
-                  prefixIcon: Icon(Icons.location_on_outlined, size: 20),
+                  prefixIcon: const Icon(Icons.location_on_outlined, size: 20),
+                  suffixIcon: _isGeocodingAddress
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : IconButton(
+                          tooltip: 'Locate Address on Map',
+                          icon: const Icon(Icons.search_rounded, size: 20),
+                          onPressed: () => _geocodeTypedAddress(),
+                        ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -1220,6 +1277,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 onLocationPicked: (latLng) {
                   setState(() {
                     _deliveryCoords = latLng;
+                    _coordsExplicitlyPicked = true;
                     if (_addressController.text.trim().isEmpty) {
                       _addressController.text =
                           'Pinned (${latLng.latitude.toStringAsFixed(4)}, ${latLng.longitude.toStringAsFixed(4)})';

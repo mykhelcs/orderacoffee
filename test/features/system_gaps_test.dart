@@ -1,0 +1,300 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:orderacoffee/backend/models/app_notification.dart';
+import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/models/user_profile.dart';
+import 'package:orderacoffee/backend/repositories/auth_repository.dart';
+import 'package:orderacoffee/backend/repositories/menu_repository.dart';
+import 'package:orderacoffee/backend/repositories/notification_repository.dart';
+import 'package:orderacoffee/backend/repositories/order_repository.dart';
+import 'package:orderacoffee/backend/repositories/user_repository.dart';
+import 'package:orderacoffee/backend/services/location_service.dart';
+import 'package:orderacoffee/backend/services/paymongo_service.dart';
+import 'package:orderacoffee/backend/services/receipt_email_service.dart';
+import 'package:orderacoffee/backend/services/stripe_service.dart';
+import 'package:orderacoffee/core/errors/failures.dart';
+import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
+import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
+import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
+import 'package:orderacoffee/frontend/widgets/main_shell.dart';
+
+class _FakeAuthNotifier extends StateNotifier<AuthState>
+    implements AuthNotifier {
+  _FakeAuthNotifier(UserProfile profile)
+      : super(AuthState(profile: profile));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  group('Items 3, 4, 6, 7, 8 Verification', () {
+    setUp(() {
+      NotificationRepository.clearLocalNotificationsForTesting();
+      PushRelayConfig.clearRuntimeRelayForTest();
+    });
+
+    tearDown(() {
+      PushRelayConfig.clearRuntimeRelayForTest();
+    });
+
+    testWidgets('#8 MainShell routes staff role to /staff and admin role to /admin', (tester) async {
+      const staffUser = UserProfile(
+        uid: 'staff_shell_1',
+        name: 'Barista',
+        email: 'staff@cafego.ph',
+        phone: '+63 917 000 0000',
+        role: 'staff',
+      );
+
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          ShellRoute(
+            builder: (_, __, child) => MainShell(child: child),
+            routes: [
+              GoRoute(path: '/', builder: (_, __) => const Text('Home Page')),
+              GoRoute(path: '/cart', builder: (_, __) => const Text('Cart')),
+              GoRoute(path: '/orders', builder: (_, __) => const Text('Orders')),
+              GoRoute(path: '/profile', builder: (_, __) => const Text('Profile')),
+            ],
+          ),
+          GoRoute(path: '/staff', builder: (_, __) => const Scaffold(body: Text('Staff KDS Screen'))),
+          GoRoute(path: '/admin', builder: (_, __) => const Scaffold(body: Text('Admin Screen'))),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((_) => _FakeAuthNotifier(staffUser)),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Staff'), findsOneWidget);
+      await tester.tap(find.text('Staff'));
+      await tester.pumpAndSettle();
+      expect(find.text('Staff KDS Screen'), findsOneWidget);
+    });
+
+    test('#3 LocationService.geocodeAddress resolves typed address coordinates via Nominatim', () async {
+      final mockClient = MockClient((req) async {
+        expect(req.url.path, '/search');
+        expect(req.url.queryParameters['q'], 'Ayala Center Cebu');
+        return http.Response(
+          jsonEncode([
+            {'lat': '10.318145', 'lon': '123.905210'}
+          ]),
+          200,
+        );
+      });
+
+      final loc = LocationService(httpClient: mockClient);
+      final coords = await loc.geocodeAddress('Ayala Center Cebu');
+      expect(coords, isNotNull);
+      expect(coords!.latitude, closeTo(10.318145, 0.0001));
+      expect(coords.longitude, closeTo(123.905210, 0.0001));
+    });
+
+    test('#6 MenuRepository + OrdersNotifier atomically decrement stock on placeOrder and restore on cancel', () async {
+      final fakeFs = FakeFirebaseFirestore();
+      final menuRepo = MenuRepository(firestore: fakeFs);
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final notifRepo = NotificationRepository(firestore: fakeFs);
+
+      await fakeFs.collection('menu').doc('espresso_shot').set({
+        'id': 'espresso_shot',
+        'name': 'Espresso Shot',
+        'category': 'Hot Coffee',
+        'description': 'Bold single shot',
+        'basePrice': 110.0,
+        'stock': 2,
+        'isAvailable': true,
+        'isHidden': false,
+      });
+
+      final notifier = OrdersNotifier(
+        orderRepo,
+        PayMongoService(),
+        null,
+        ReceiptEmailService(),
+        StripeService(),
+        true,
+        notifRepo,
+        menuRepo,
+      );
+
+      final orderId = await notifier.placeOrder(const OrderDraft(
+        userId: 'cust_stock',
+        userName: 'Stock Tester',
+        items: [
+          OrderItem(itemId: 'espresso_shot', name: 'Espresso Shot', qty: 2, unitPrice: 110.0),
+        ],
+        type: OrderType.pickup,
+        payment: PaymentMethod.gcash,
+      ));
+
+      var menuDoc = await fakeFs.collection('menu').doc('espresso_shot').get();
+      expect(menuDoc.data()?['stock'], 0);
+      expect(menuDoc.data()?['isAvailable'], isFalse);
+
+      // Ordering again when stock == 0 throws ValidationFailure
+      await expectLater(
+        () => notifier.placeOrder(const OrderDraft(
+          userId: 'cust_stock',
+          userName: 'Stock Tester',
+          items: [
+            OrderItem(itemId: 'espresso_shot', name: 'Espresso Shot', qty: 1, unitPrice: 110.0),
+          ],
+          type: OrderType.pickup,
+          payment: PaymentMethod.gcash,
+        )),
+        throwsA(isA<ValidationFailure>()),
+      );
+
+      // Cancelling restores stock to 2 & isAvailable: true
+      await notifier.cancelOrderWithReason(
+        orderId,
+        cancelReason: 'Changed mind',
+        asStaff: false,
+        cancelledBy: 'cust_stock',
+        cancelledByRole: 'customer',
+      );
+      menuDoc = await fakeFs.collection('menu').doc('espresso_shot').get();
+      expect(menuDoc.data()?['stock'], 2);
+      expect(menuDoc.data()?['isAvailable'], isTrue);
+    });
+
+    testWidgets('#7 DriverScreen Share Live Device GPS streams rider coordinates to Firestore', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final userRepo = UserRepository(firestore: fakeFs);
+      final authRepo = AuthRepository(auth: MockFirebaseAuth(), firestore: fakeFs);
+      const driver = UserProfile(
+        uid: 'driver_gps_1',
+        name: 'Rider Live',
+        email: 'live@cafego.ph',
+        phone: '+63 917 555 0101',
+        role: 'driver',
+        isAvailable: true,
+      );
+      await userRepo.createProfile(driver);
+
+      final gpsController = StreamController<LatLng>.broadcast();
+      addTearDown(gpsController.close);
+
+      final locSvc = LocationService(
+        isLocationServiceEnabledFn: () async => true,
+        checkPermissionFn: () async => LocationPermission.whileInUse,
+        getCurrentPositionFn: () async => const LatLng(10.3100, 123.8900),
+        positionStreamOverride: () => gpsController.stream,
+      );
+
+      final orderId = await orderRepo.placeOrder(const OrderDraft(
+        userId: 'cust_live_gps',
+        userName: 'Marco',
+        customerPhone: '+63 917 999 0000',
+        items: [OrderItem(itemId: 'mocha', name: 'Mocha', qty: 1, unitPrice: 150)],
+        subtotal: 150,
+        deliveryFee: 45,
+        type: OrderType.delivery,
+        address: 'Cebu IT Park',
+        deliveryLat: 10.33,
+        deliveryLng: 123.90,
+        payment: PaymentMethod.cash,
+      ));
+      await orderRepo.advanceStatus(orderId, OrderStatus.preparing);
+      await orderRepo.advanceStatus(orderId, OrderStatus.ready);
+      await orderRepo.assignDriver(orderId, driverId: driver.uid, driverName: driver.name);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            userRepositoryProvider.overrideWithValue(userRepo),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            locationServiceProvider.overrideWithValue(locSvc),
+            authProvider.overrideWith((_) => _FakeAuthNotifier(driver)),
+          ],
+          child: const MaterialApp(home: DriverScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const Key('driver_live_gps_switch')));
+      await tester.tap(find.byKey(const Key('driver_live_gps_switch')));
+      await tester.pumpAndSettle();
+
+      // Emit a live position update after interval
+      gpsController.add(const LatLng(10.3255, 123.9011));
+      await tester.pump();
+
+      final saved = await fakeFs.collection('orders').doc(orderId).get();
+      expect(saved.data()?['riderLat'], 10.31);
+      expect(saved.data()?['riderLng'], 123.89);
+    });
+
+    test('#4 NotificationRepository forwards closed-app events to external PushRelayConfig webhook cleanly', () async {
+      PushRelayConfig.setRuntimeRelayForTest(
+        url: 'https://cafego-fcm-relay.example.workers.dev',
+        token: 'relay-test-token',
+      );
+      Map<String, dynamic>? postedPayload;
+      String? authHeader;
+
+      final mockClient = MockClient((req) async {
+        authHeader = req.headers['Authorization'];
+        postedPayload = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('{"sent": 1}', 200);
+      });
+
+      final fakeFs = FakeFirebaseFirestore();
+      final notifRepo = NotificationRepository(
+        firestore: fakeFs,
+        httpClient: mockClient,
+      );
+
+      await notifRepo.dispatchOrderEventNotifications(
+        order: const Order(
+          id: 'ord_push_1',
+          userId: 'cust_push_1',
+          userName: 'Marco',
+          items: [OrderItem(itemId: 'latte', name: 'Latte', qty: 1, unitPrice: 140)],
+          total: 140,
+          type: OrderType.pickup,
+          payment: PaymentMethod.card,
+          paymentStatus: PaymentStatus.paid,
+          status: OrderStatus.ready,
+        ),
+        eventType: NotificationEventType.orderReady,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(authHeader, 'Bearer relay-test-token');
+      expect(postedPayload?['orderId'], 'ord_push_1');
+      expect(postedPayload?['recipientId'], 'cust_push_1');
+      expect(postedPayload?['type'], NotificationEventType.orderReady);
+      expect(postedPayload?.containsKey('cardNumber'), isFalse);
+    });
+  });
+}

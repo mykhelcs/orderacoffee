@@ -9,6 +9,7 @@ import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/backend/repositories/auth_repository.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/repositories/user_repository.dart';
+import 'package:orderacoffee/core/url_opener_stub.dart' as url_opener;
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_provider.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
@@ -286,6 +287,159 @@ void main() {
 
       expect(find.text('Offline'), findsOneWidget);
       expect(find.text('You are Currently Offline'), findsOneWidget);
+    });
+
+    testWidgets('Call Customer dials tel:, Navigate opens Google Maps, and missing phone/GPS shows clear error', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final launchedUrls = <String>[];
+      url_opener.externalUrlLauncherOverride = (url) async {
+        launchedUrls.add(url);
+        return true;
+      };
+      addTearDown(() => url_opener.externalUrlLauncherOverride = null);
+
+      final orderWithPhoneAndGps = Order(
+        id: 'ORD-DRV-NAV-1',
+        userId: 'cust_nav',
+        userName: 'Marco Santos',
+        customerPhone: '+63 917 555 9876',
+        customerBackupPhone: '+63 918 111 2222',
+        items: const [
+          OrderItem(itemId: 'mocha', name: 'Mocha', qty: 1, unitPrice: 150),
+        ],
+        subtotal: 150,
+        deliveryFee: 45,
+        total: 195,
+        type: OrderType.delivery,
+        address: 'Cebu Business Park',
+        deliveryLat: 10.3181,
+        deliveryLng: 123.9052,
+        payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.unpaid,
+        status: OrderStatus.outForDelivery,
+        driverId: testDriver.uid,
+        driverName: testDriver.name,
+      );
+
+      await tester.pumpWidget(createDriverTestWidget(orders: [orderWithPhoneAndGps]));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Customer Phone: +639175559876'), findsOneWidget);
+      expect(find.textContaining('GPS Pin: 10.31810, 123.90520'), findsOneWidget);
+
+      await tester.tap(find.text('Call Customer'));
+      await tester.pumpAndSettle();
+      expect(launchedUrls, contains('tel:+639175559876'));
+
+      await tester.tap(find.text('Navigate'));
+      await tester.pumpAndSettle();
+      expect(
+        launchedUrls,
+        contains('https://www.google.com/maps/dir/?api=1&destination=10.3181,123.9052'),
+      );
+    });
+
+    testWidgets('Call Customer and Navigate show clear errors when phone or GPS is missing', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final orderMissingData = Order(
+        id: 'ORD-DRV-MISS',
+        userId: 'cust_miss',
+        userName: 'No Phone User',
+        items: const [
+          OrderItem(itemId: 'mocha', name: 'Mocha', qty: 1, unitPrice: 150),
+        ],
+        total: 195,
+        type: OrderType.delivery,
+        address: 'Unknown Street',
+        payment: PaymentMethod.cash,
+        status: OrderStatus.outForDelivery,
+        driverId: testDriver.uid,
+        driverName: testDriver.name,
+      );
+
+      await tester.pumpWidget(createDriverTestWidget(orders: [orderMissingData]));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Call Customer'));
+      await tester.tap(find.text('Call Customer'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No customer phone available'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Navigate'));
+      await tester.tap(find.text('Navigate'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No GPS coordinates attached'), findsOneWidget);
+    });
+
+    testWidgets('Complete & Collect updates COD order status=completed and paymentStatus=paid in Firestore', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final userRepo = UserRepository(firestore: fakeFs);
+      final authRepo = AuthRepository(
+        auth: MockFirebaseAuth(),
+        firestore: fakeFs,
+      );
+      await userRepo.createProfile(testDriver);
+
+      final orderId = await orderRepo.placeOrder(const OrderDraft(
+        userId: 'cust_cod_driver',
+        userName: 'Cod Customer',
+        customerPhone: '+63 917 444 5555',
+        items: [OrderItem(itemId: 'latte', name: 'Latte', qty: 1, unitPrice: 145)],
+        subtotal: 145,
+        deliveryFee: 45,
+        type: OrderType.delivery,
+        address: 'Banilad Cebu',
+        deliveryLat: 10.34,
+        deliveryLng: 123.91,
+        payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.unpaid,
+      ));
+      await orderRepo.advanceStatus(orderId, OrderStatus.preparing);
+      await orderRepo.advanceStatus(orderId, OrderStatus.ready);
+      await orderRepo.assignDriver(
+        orderId,
+        driverId: testDriver.uid,
+        driverName: testDriver.name,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            userRepositoryProvider.overrideWithValue(userRepo),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            authProvider.overrideWith((ref) => FakeAuthNotifier(testDriver)),
+          ],
+          child: const MaterialApp(home: DriverScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Complete & Collect'));
+      await tester.pumpAndSettle();
+
+      final saved = await fakeFs.collection('orders').doc(orderId).get();
+      expect(saved.data()?['status'], 'completed');
+      expect(saved.data()?['paymentStatus'], 'paid');
+      expect(saved.data()?['paidAt'], isNotNull);
     });
   });
 }

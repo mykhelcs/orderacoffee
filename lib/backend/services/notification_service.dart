@@ -5,6 +5,8 @@ class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   late FlutterLocalNotificationsPlugin _flutterLocalNotificationsPlugin;
 
+  static void Function(String payload)? onNotificationTapHandler;
+
   factory NotificationService() {
     return _instance;
   }
@@ -38,9 +40,12 @@ class NotificationService {
   }
 
   void _onNotificationTapped(NotificationResponse response) {
-    // Handle notification tap
+    final payload = response.payload?.trim() ?? '';
     if (kDebugMode) {
-      print('Notification tapped with payload: ${response.payload}');
+      print('Notification tapped with payload: $payload');
+    }
+    if (payload.isNotEmpty) {
+      onNotificationTapHandler?.call(payload);
     }
   }
 
@@ -82,7 +87,7 @@ class NotificationService {
   static Future<void> showLoyaltyMilestoneNotification({
     required int stamps,
   }) async {
-    String title = 'Loyalty Milestone! 🎉';
+    const String title = 'Loyalty Milestone!';
     String body;
 
     if (stamps == 4) {

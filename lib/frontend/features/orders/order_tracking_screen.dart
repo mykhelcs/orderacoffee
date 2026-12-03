@@ -20,6 +20,7 @@ import 'package:orderacoffee/frontend/features/menu/menu_provider.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/cup_icon.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
+import 'package:orderacoffee/frontend/widgets/cancel_order_dialog.dart';
 import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
 import 'package:orderacoffee/frontend/widgets/scooter_delivery_graphic.dart';
 import 'package:orderacoffee/frontend/widgets/stripe_payment_sheet.dart';
@@ -1004,20 +1005,93 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                           muteCol: muteCol,
                         ),
 
-                        if (order.status == OrderStatus.received) ...[
+                        if (order.status == OrderStatus.cancelled) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.bad.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.bad.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Order Cancelled${(order.cancelledByRole ?? '').isNotEmpty ? ' by ${order.cancelledByRole}' : ''}',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.bad,
+                                  ),
+                                ),
+                                if ((order.cancelReason ?? '').trim().isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Reason: ${order.cancelReason}',
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 12.5,
+                                      color: inkCol,
+                                    ),
+                                  ),
+                                ],
+                                if (order.refundStatus != RefundStatus.none ||
+                                    order.paymentStatus ==
+                                        PaymentStatus.refunded) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    order.isRefundCompleted
+                                        ? 'Refunded ${peso(order.refundAmount ?? order.total)}'
+                                        : (order.refundStatus ==
+                                                RefundStatus.failed
+                                            ? 'Refund failed — Admin alerted'
+                                            : 'Refund pending (${peso(order.refundAmount ?? order.total)})'),
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: order.refundStatus ==
+                                              RefundStatus.failed
+                                          ? AppColors.bad
+                                          : AppColors.ok,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        if (order.canCustomerCancel) ...[
                           const SizedBox(height: 16),
                           Align(
                             alignment: Alignment.centerRight,
                             child: OutlinedButton.icon(
                               onPressed: () async {
+                                final reason = await showCancelOrderDialog(
+                                  context,
+                                  order: order,
+                                  isStaffOrAdmin: false,
+                                );
+                                if (reason == null || !context.mounted) return;
                                 try {
-                                  await ref
+                                  final res = await ref
                                       .read(ordersProvider.notifier)
-                                      .cancelOrder(order.id);
+                                      .cancelOrderWithReason(
+                                        order.id,
+                                        cancelReason: reason,
+                                        asStaff: false,
+                                      );
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Order cancelled.'),
+                                      SnackBar(
+                                        content: Text(
+                                          res.refundProcessed
+                                              ? 'Order cancelled & refunded ${peso(res.refundAmount ?? order.total)}.'
+                                              : 'Order cancelled.',
+                                        ),
                                       ),
                                     );
                                   }

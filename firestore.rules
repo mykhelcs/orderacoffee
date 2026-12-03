@@ -18,21 +18,50 @@ service cloud.firestore {
       );
     }
 
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isStaff() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff';
+    }
+
     function isDriver() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
     }
 
-    // Menu collections: publicly readable; writable strictly by staff/admin
+    // Menu collections: publicly readable; writable strictly by staff/admin,
+    // except signed-in customers may atomically update stock/availability on order/cancel.
     match /menu/{itemId} {
       allow read: if true;
-      allow create, update, delete: if isStaffOrAdmin();
+      allow create, delete: if isStaffOrAdmin();
+      allow update: if isStaffOrAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'isAvailable', 'updatedAt']) &&
+        request.resource.data.stock is int &&
+        request.resource.data.stock >= 0 &&
+        request.resource.data.isAvailable == (request.resource.data.stock > 0)
+      );
     }
 
     match /menu_items/{itemId} {
       allow read: if true;
-      allow create, update, delete: if isStaffOrAdmin();
+      allow create, delete: if isStaffOrAdmin();
+      allow update: if isStaffOrAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'isAvailable', 'updatedAt']) &&
+        request.resource.data.stock is int &&
+        request.resource.data.stock >= 0 &&
+        request.resource.data.isAvailable == (request.resource.data.stock > 0)
+      );
     }
 
     match /categories/{categoryId} {
@@ -108,7 +137,12 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         isStaffOrAdmin() ||
-        (isDriver() && resource.data.type == 'delivery')
+        (isDriver() && resource.data.type == 'delivery' && (
+          resource.data.driverId == request.auth.uid ||
+          (resource.data.status == 'ready' &&
+           resource.data.deliveryPoolOpen == true &&
+           (!('driverId' in resource.data) || resource.data.driverId == null))
+        ))
       );
       allow update: if isStaffOrAdmin() || (
         isDriver() &&
@@ -117,7 +151,7 @@ service cloud.firestore {
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['driverId']) ||
           request.resource.data.driverId == request.auth.uid) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'driverId', 'driverName', 'driverPhone', 'driverStatus',
+          'driverId', 'driverName', 'driverPhone', 'driverStatus', 'deliveryPoolOpen',
           'riderLat', 'riderLng', 'status', 'paymentStatus', 'paidAt',
           'receiptSentTo', 'receiptSentAt', 'receiptEmailStatus', 'updatedAt'
         ]) &&
@@ -130,10 +164,23 @@ service cloud.firestore {
         isSignedIn() &&
         resource.data.userId == request.auth.uid &&
         (
-          // Customer cancelling an order while still 'received'
+          // Customer cancelling an order while still 'received' (requires cancel metadata + guarded refund)
           (resource.data.status == 'received' &&
            request.resource.data.status == 'cancelled' &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'tableReleased', 'updatedAt'])) ||
+           request.resource.data.cancelledBy == request.auth.uid &&
+           request.resource.data.cancelReason is string &&
+           request.resource.data.cancelReason.size() > 0 &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'status', 'tableReleased', 'deliveryPoolOpen', 'driverId', 'driverStatus',
+             'cancelledAt', 'cancelledBy', 'cancelledByRole', 'cancelReason',
+             'paymentStatus', 'refundStatus', 'refundAmount', 'refundedAt', 'refundId',
+             'refundFailureReason', 'updatedAt'
+           ]) &&
+           (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
+             'paymentStatus', 'refundStatus', 'refundAmount', 'refundedAt', 'refundId', 'refundFailureReason'
+           ]) || (resource.data.payment in ['stripe', 'gcash', 'maya', 'card'] &&
+                  resource.data.paymentStatus == 'paid' &&
+                  (!('refundStatus' in resource.data) || resource.data.refundStatus == null || resource.data.refundStatus == 'failed')))) ||
           // Customer claiming +1 loyalty stamp once order reaches 'completed'
           (resource.data.status == 'completed' &&
            (!('stampEarned' in resource.data) || resource.data.stampEarned == false) &&
@@ -195,6 +242,57 @@ service cloud.firestore {
     // Daily sales summaries
     match /sales/{dateId} {
       allow read, write: if isStaffOrAdmin();
+    }
+
+    // In-app notifications: scoped strictly to the target recipient/role
+    match /notifications/{notificationId} {
+      function canReadNotification() {
+        return isSignedIn() && (
+          (resource.data.recipientTarget == request.auth.uid &&
+           resource.data.recipientId == request.auth.uid) ||
+          (isStaff() &&
+           resource.data.recipientTarget == 'role:staff' &&
+           resource.data.recipientRole == 'staff') ||
+          (isAdmin() &&
+           resource.data.recipientTarget == 'role:admin' &&
+           resource.data.recipientRole == 'admin')
+        );
+      }
+
+      allow read: if canReadNotification();
+      allow create: if isSignedIn() &&
+        request.resource.data.keys().hasAll([
+          'recipientRole', 'recipientTarget', 'orderId', 'type', 'title', 'message', 'createdAt', 'isRead'
+        ]) &&
+        request.resource.data.isRead == false &&
+        !request.resource.data.keys().hasAny([
+          'cardNumber', 'cvc', 'cvv', 'expiry', 'stripePaymentMethodId'
+        ]) &&
+        exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
+        (
+          isStaffOrAdmin() ||
+          get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.userId == request.auth.uid ||
+          (isDriver() && get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.driverId == request.auth.uid)
+        ) &&
+        (
+          (request.resource.data.recipientRole == 'customer' &&
+           request.resource.data.recipientId == get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.userId &&
+           request.resource.data.recipientTarget == request.resource.data.recipientId) ||
+          (request.resource.data.recipientRole == 'driver' &&
+           request.resource.data.recipientId is string &&
+           request.resource.data.recipientId.size() > 0 &&
+           request.resource.data.recipientTarget == request.resource.data.recipientId &&
+           (request.resource.data.recipientId == get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.driverId ||
+            (isStaffOrAdmin() && request.resource.data.type in ['driver_assigned', 'driver_reassigned', 'order_cancelled']) ||
+            (isDriver() && request.resource.data.type in ['driver_assigned', 'driver_reassigned'] && request.resource.data.recipientId == request.auth.uid))) ||
+          (request.resource.data.recipientRole in ['staff', 'admin'] &&
+           (!('recipientId' in request.resource.data) || request.resource.data.recipientId == null) &&
+           request.resource.data.recipientTarget == 'role:' + request.resource.data.recipientRole)
+        );
+      allow update: if canReadNotification() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']) &&
+        request.resource.data.isRead == true;
+      allow delete: if false;
     }
   }
 }

@@ -12,6 +12,27 @@ import '../services/location_service.dart';
 import 'cart_repository.dart';
 import 'menu_repository.dart';
 
+typedef OnlineRefundExecutor = Future<
+    ({bool succeeded, String? refundId, String? failureReason})> Function(
+  Order order,
+);
+
+class CancelOrderResult {
+  const CancelOrderResult({
+    required this.order,
+    this.refundProcessed = false,
+    this.refundFailed = false,
+    this.refundAmount,
+    this.priorDriverId,
+  });
+
+  final Order order;
+  final bool refundProcessed;
+  final bool refundFailed;
+  final double? refundAmount;
+  final String? priorDriverId;
+}
+
 class OrderRepository {
   OrderRepository({
     FirebaseFirestore? firestore,
@@ -321,6 +342,24 @@ class OrderRepository {
     return bTime.compareTo(aTime);
   }
 
+  Never _rethrowFirestoreError(Object error, String action) {
+    if (error is AppException) throw error;
+    if (error is FirebaseException) {
+      if (error.code == 'permission-denied') {
+        throw PermissionFailure(
+          'Database permission denied while $action: ${error.message ?? error.code}',
+        );
+      }
+      if (error.code == 'not-found') {
+        throw NotFoundFailure('Order not found while $action');
+      }
+      throw ValidationFailure(
+        'Failed while $action: ${error.message ?? error.code}',
+      );
+    }
+    throw ValidationFailure('Failed while $action: $error');
+  }
+
   /// O1: Place order with automatic local fallback
   Future<String> placeOrder(OrderDraft draft, {String? orderId}) async {
     draft.validate();
@@ -348,6 +387,8 @@ class OrderRepository {
           'branchLng': bLng,
           if (draft.type == OrderType.delivery) 'deliveryLat': dLat,
           if (draft.type == OrderType.delivery) 'deliveryLng': dLng,
+          'deliveryPoolOpen': false,
+          'driverId': null,
           'riderLat': bLat,
           'riderLng': bLng,
           'status': OrderStatus.received.name,
@@ -358,18 +399,8 @@ class OrderRepository {
         debugPrint(
             '[Firebase Sync] Order ${docRef.id} successfully written to Cloud Firestore for user ${draft.userId} (${draft.userName})!');
         return docRef.id;
-      } on FirebaseException catch (e) {
-        if (e.code == 'permission-denied') {
-          throw PermissionFailure(
-            'Database permission denied while saving order: ${e.message ?? e.code}',
-          );
-        }
-        throw ValidationFailure(
-          'Failed to save order to Cloud Firestore: ${e.message ?? e.code}',
-        );
       } catch (e) {
-        if (e is AppException) rethrow;
-        throw ValidationFailure('Failed to save order to Cloud Firestore: $e');
+        _rethrowFirestoreError(e, 'saving order');
       }
     }
 
@@ -383,6 +414,8 @@ class OrderRepository {
       userId: draft.userId,
       userName: draft.userName,
       userEmail: draft.userEmail,
+      customerPhone: draft.customerPhone,
+      customerBackupPhone: draft.customerBackupPhone,
       items: draft.items,
       subtotal: draft.subtotal,
       deliveryFee: draft.deliveryFee,
@@ -567,6 +600,19 @@ class OrderRepository {
   /// Updates the live rider GPS coordinates for an active delivery order.
   Future<void> updateRiderLocation(String id, double lat, double lng) async {
     await _ensureFallbackLoaded();
+    final col = _ordersCol;
+    if (col != null) {
+      try {
+        await col.doc(id).update({
+          'riderLat': lat,
+          'riderLng': lng,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        _rethrowFirestoreError(e, 'updating rider GPS');
+      }
+    }
+
     final local = _fallbackOrders[id];
     if (local != null) {
       _fallbackOrders[id] = local.copyWith(
@@ -576,19 +622,10 @@ class OrderRepository {
       );
       _notifyFallback();
       if (_firestore == null) {
+        _unsyncedOrderIds.add(id);
         unawaited(_saveFallbackOrdersToPrefs());
       }
     }
-
-    final col = _ordersCol;
-    if (col == null) return;
-    try {
-      await col.doc(id).update({
-        'riderLat': lat,
-        'riderLng': lng,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
   }
 
   /// O2: Track one order (live stream combining Firestore & local fallback)
@@ -890,89 +927,248 @@ class OrderRepository {
     }
   }
 
-  Future<void> _cancelOrderInternal(
+  Future<void> _clearDriverCurrentDelivery(String driverId) async {
+    final fs = firestore;
+    if (fs == null || driverId.isEmpty || driverId == 'driver_demo') return;
+    try {
+      await fs.collection('users').doc(driverId).update({
+        'currentDeliveryId': null,
+        'isAvailable': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  Future<CancelOrderResult> _cancelOrderInternal(
     String id, {
     required bool allowPreparing,
+    bool allowReady = false,
+    String? cancelledBy,
+    String? cancelledByRole,
+    String? cancelReason,
+    bool requireReason = false,
+    bool simulateRefundFailure = false,
+    OnlineRefundExecutor? executeOnlineRefund,
   }) async {
+    final cleanReason = (cancelReason ?? '').trim();
+    if (requireReason && cleanReason.isEmpty) {
+      throw const ValidationFailure(
+        'Please provide a reason before cancelling this order.',
+      );
+    }
+    final effectiveReason =
+        cleanReason.isNotEmpty ? cleanReason : 'Cancelled via CafeGO';
+
     await _ensureFallbackLoaded();
+    final col = _ordersCol;
     final local = _fallbackOrders[id];
+    final now = DateTime.now();
+
+    Order? cancelledSnapshot;
     bool hadEarnedStamp = false;
     bool hadRedeemedReward = false;
     String orderUserId = '';
+    String? priorDriverId;
+    bool refundProcessed = false;
+    bool refundFailed = false;
+    double? refundAmount;
 
-    if (local != null) {
-      final allowed = local.status == OrderStatus.received ||
-          (allowPreparing && local.status == OrderStatus.preparing);
-      if (!allowed) {
-        throw OrderStateFailure(
-          'Cannot cancel order in "${local.status.name}" status. Cancellation is only allowed when ${allowPreparing ? '"received" or "preparing"' : '"received"'}.',
-        );
-      }
-      hadEarnedStamp = local.stampEarned;
-      hadRedeemedReward =
-          local.discount > 0 || (local.rewardCode ?? '').isNotEmpty;
-      orderUserId = local.userId;
-
-      _fallbackOrders[id] = local.copyWith(
-        status: OrderStatus.cancelled,
-        stampEarned: false,
-        tableReleased: true,
-        updatedAt: DateTime.now(),
-      );
-      _releasedOrderIds.add(id);
-      _unsyncedOrderIds.add(id);
-      _notifyFallback();
-      if (_firestore == null) {
-        unawaited(_saveFallbackOrdersToPrefs());
-      }
-    }
-
-    final col = _ordersCol;
     if (col != null) {
       final docRef = col.doc(id);
       try {
         final doc = await docRef.get();
         if (!doc.exists) {
-          if (local == null) {
-            throw NotFoundFailure('Order not found: $id');
-          }
-        } else {
-          final data = doc.data() ?? {};
-          final currentStatus = OrderStatus.fromString(
-            (data['status'] as String?) ?? 'received',
-          );
-          final allowed = currentStatus == OrderStatus.received ||
-              (allowPreparing && currentStatus == OrderStatus.preparing);
-          if (!allowed && local == null) {
-            throw OrderStateFailure(
-              'Cannot cancel order in "${currentStatus.name}" status. Cancellation is only allowed when ${allowPreparing ? '"received" or "preparing"' : '"received"'}.',
-            );
-          }
-
-          hadEarnedStamp =
-              hadEarnedStamp || (data['stampEarned'] as bool? ?? false);
-          final disc = (data['discount'] as num?)?.toDouble() ?? 0.0;
-          final rCode = data['rewardCode'] as String?;
-          hadRedeemedReward =
-              hadRedeemedReward || disc > 0 || (rCode != null && rCode.isNotEmpty);
-          if (orderUserId.isEmpty) {
-            orderUserId = data['userId'] as String? ?? '';
-          }
-
-          await docRef.update({
-            'status': OrderStatus.cancelled.name,
-            'tableReleased': true,
-            if (data['stampEarned'] == true) 'stampEarned': false,
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
+          throw NotFoundFailure('Order not found: $id');
         }
-      } on AppException {
-        rethrow;
+        final existing = Order.fromFirestore(doc);
+        final allowed = existing.status == OrderStatus.received ||
+            (allowPreparing && existing.status == OrderStatus.preparing) ||
+            (allowReady && existing.status == OrderStatus.ready);
+        if (!allowed) {
+          final allowedLabel = allowReady
+              ? '"received", "preparing", or "ready"'
+              : (allowPreparing ? '"received" or "preparing"' : '"received"');
+          throw OrderStateFailure(
+            'Cannot cancel order in "${existing.status.name}" status. Cancellation is only allowed when $allowedLabel.',
+          );
+        }
+
+        hadEarnedStamp = existing.stampEarned;
+        hadRedeemedReward = existing.discount > 0 ||
+            (existing.rewardCode != null && existing.rewardCode!.isNotEmpty);
+        orderUserId = existing.userId;
+        if ((existing.driverId ?? '').trim().isNotEmpty) {
+          priorDriverId = existing.driverId!.trim();
+        }
+
+        final resolvedCancelledBy = (cancelledBy ?? '').trim().isNotEmpty
+            ? cancelledBy!.trim()
+            : (allowPreparing ? 'staff' : existing.userId);
+        final resolvedRole = (cancelledByRole ?? '').trim().isNotEmpty
+            ? cancelledByRole!.trim()
+            : (allowPreparing ? 'staff' : 'customer');
+
+        final updatePayload = <String, dynamic>{
+          'status': OrderStatus.cancelled.value,
+          'tableReleased': true,
+          'deliveryPoolOpen': false,
+          if (priorDriverId != null) ...{
+            'driverId': null,
+            'driverStatus': 'cancelled',
+          },
+          'cancelledAt': Timestamp.fromDate(now),
+          'cancelledBy': resolvedCancelledBy,
+          'cancelledByRole': resolvedRole,
+          'cancelReason': effectiveReason,
+          if (existing.stampEarned) 'stampEarned': false,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+
+        var nextPaymentStatus = existing.paymentStatus;
+        var nextRefundStatus = existing.refundStatus;
+        DateTime? nextRefundedAt = existing.refundedAt;
+        String? nextRefundId = existing.refundId;
+        String? nextRefundFailure = existing.refundFailureReason;
+
+        if (existing.isEligibleForRefund) {
+          refundAmount = existing.total;
+          bool didFail = simulateRefundFailure;
+          String? resolvedRefundId;
+          String? resolvedFailReason = 'Sandbox refund failed. Retry from Admin.';
+          if (!simulateRefundFailure && executeOnlineRefund != null) {
+            final res = await executeOnlineRefund(existing);
+            didFail = !res.succeeded;
+            resolvedRefundId = res.refundId;
+            resolvedFailReason = res.failureReason ?? resolvedFailReason;
+          }
+          if (didFail) {
+            refundFailed = true;
+            nextRefundStatus = RefundStatus.failed;
+            nextRefundFailure = resolvedFailReason;
+            updatePayload.addAll({
+              'refundStatus': RefundStatus.failed.value,
+              'refundAmount': existing.total,
+              'refundFailureReason': nextRefundFailure,
+            });
+          } else {
+            refundProcessed = true;
+            nextPaymentStatus = PaymentStatus.refunded;
+            nextRefundStatus = RefundStatus.refunded;
+            nextRefundedAt = now;
+            nextRefundId = resolvedRefundId ??
+                're_sandbox_${id}_${now.millisecondsSinceEpoch}';
+            nextRefundFailure = null;
+            updatePayload.addAll({
+              'paymentStatus': PaymentStatus.refunded.value,
+              'refundStatus': RefundStatus.refunded.value,
+              'refundAmount': existing.total,
+              'refundedAt': Timestamp.fromDate(now),
+              'refundId': nextRefundId,
+            });
+          }
+        }
+
+        await docRef.update(updatePayload);
+
+        cancelledSnapshot = existing.copyWith(
+          status: OrderStatus.cancelled,
+          stampEarned: false,
+          tableReleased: true,
+          deliveryPoolOpen: false,
+          driverStatus: priorDriverId != null ? 'cancelled' : existing.driverStatus,
+          cancelledAt: now,
+          cancelledBy: resolvedCancelledBy,
+          cancelledByRole: resolvedRole,
+          cancelReason: effectiveReason,
+          paymentStatus: nextPaymentStatus,
+          refundStatus: nextRefundStatus,
+          refundAmount: refundAmount ?? existing.refundAmount,
+          refundedAt: nextRefundedAt,
+          refundId: nextRefundId,
+          refundFailureReason: nextRefundFailure,
+          updatedAt: now,
+        );
       } catch (e) {
-        if (local == null) {
-          throw ValidationFailure('Failed to cancel order: $e');
+        _rethrowFirestoreError(e, 'cancelling order');
+      }
+    }
+
+    if (local != null) {
+      final allowed = local.status == OrderStatus.received ||
+          (allowPreparing && local.status == OrderStatus.preparing) ||
+          (allowReady && local.status == OrderStatus.ready);
+      if (col == null && !allowed) {
+        final allowedLabel = allowReady
+            ? '"received", "preparing", or "ready"'
+            : (allowPreparing ? '"received" or "preparing"' : '"received"');
+        throw OrderStateFailure(
+          'Cannot cancel order in "${local.status.name}" status. Cancellation is only allowed when $allowedLabel.',
+        );
+      }
+      hadEarnedStamp = hadEarnedStamp || local.stampEarned;
+      hadRedeemedReward = hadRedeemedReward ||
+          local.discount > 0 ||
+          (local.rewardCode ?? '').isNotEmpty;
+      if (orderUserId.isEmpty) orderUserId = local.userId;
+      if (priorDriverId == null && (local.driverId ?? '').trim().isNotEmpty) {
+        priorDriverId = local.driverId!.trim();
+      }
+
+      if (col == null && local.isEligibleForRefund) {
+        refundAmount = local.total;
+        if (simulateRefundFailure) {
+          refundFailed = true;
+        } else {
+          refundProcessed = true;
         }
       }
+
+      final updatedLocal = cancelledSnapshot ??
+          local.copyWith(
+            status: OrderStatus.cancelled,
+            stampEarned: false,
+            tableReleased: true,
+            deliveryPoolOpen: false,
+            cancelledAt: now,
+            cancelledBy: (cancelledBy ?? '').trim().isNotEmpty
+                ? cancelledBy!.trim()
+                : (allowPreparing ? 'staff' : local.userId),
+            cancelledByRole: (cancelledByRole ?? '').trim().isNotEmpty
+                ? cancelledByRole!.trim()
+                : (allowPreparing ? 'staff' : 'customer'),
+            cancelReason: effectiveReason,
+            paymentStatus: refundProcessed
+                ? PaymentStatus.refunded
+                : local.paymentStatus,
+            refundStatus: refundProcessed
+                ? RefundStatus.refunded
+                : (refundFailed ? RefundStatus.failed : local.refundStatus),
+            refundAmount: refundAmount ?? local.refundAmount,
+            refundedAt: refundProcessed ? now : local.refundedAt,
+            refundId: refundProcessed
+                ? 're_sandbox_${id}_${now.millisecondsSinceEpoch}'
+                : local.refundId,
+            refundFailureReason:
+                refundFailed ? 'Sandbox refund failed. Retry from Admin.' : local.refundFailureReason,
+            updatedAt: now,
+          );
+
+      _fallbackOrders[id] = updatedLocal;
+      cancelledSnapshot ??= updatedLocal;
+      _releasedOrderIds.add(id);
+      if (col == null) {
+        _unsyncedOrderIds.add(id);
+        unawaited(_saveFallbackOrdersToPrefs());
+      }
+      _notifyFallback();
+    }
+
+    if (cancelledSnapshot == null) {
+      throw NotFoundFailure('Order not found: $id');
+    }
+
+    if (priorDriverId != null && priorDriverId.isNotEmpty) {
+      await _clearDriverCurrentDelivery(priorDriverId);
     }
 
     // Retract earned stamp (if any) and refund redeemed 8-stamp reward (if any)
@@ -984,16 +1180,193 @@ class OrderRepository {
         await _adjustFirestoreUserStamps(orderUserId, 8);
       }
     }
+
+    return CancelOrderResult(
+      order: cancelledSnapshot,
+      refundProcessed: refundProcessed,
+      refundFailed: refundFailed,
+      refundAmount: refundAmount,
+      priorDriverId: priorDriverId,
+    );
   }
 
   /// O6: Cancel order (Customer can only cancel while status is 'received')
   Future<void> cancelOrder(String id) async {
-    await _cancelOrderInternal(id, allowPreparing: false);
+    await _cancelOrderInternal(
+      id,
+      allowPreparing: false,
+      allowReady: false,
+      cancelledByRole: 'customer',
+    );
   }
 
-  /// Staff/Admin cancel order (allowed while 'received' or 'preparing')
+  /// Staff/Admin cancel order (allowed while 'received', 'preparing', or 'ready')
   Future<void> cancelOrderAsStaff(String id) async {
-    await _cancelOrderInternal(id, allowPreparing: true);
+    await _cancelOrderInternal(
+      id,
+      allowPreparing: true,
+      allowReady: true,
+      cancelledByRole: 'staff',
+    );
+  }
+
+  /// Cancels an order with explicit reason, actor, and atomic refund state.
+  Future<CancelOrderResult> cancelOrderWithDetails(
+    String id, {
+    required bool asStaff,
+    required String cancelledBy,
+    required String cancelledByRole,
+    required String cancelReason,
+    bool simulateRefundFailure = false,
+    OnlineRefundExecutor? executeOnlineRefund,
+  }) async {
+    return _cancelOrderInternal(
+      id,
+      allowPreparing: asStaff,
+      allowReady: asStaff,
+      cancelledBy: cancelledBy,
+      cancelledByRole: cancelledByRole,
+      cancelReason: cancelReason,
+      requireReason: true,
+      simulateRefundFailure: simulateRefundFailure,
+      executeOnlineRefund: executeOnlineRefund,
+    );
+  }
+
+  /// Retries a failed refund for an already-cancelled paid online order.
+  /// Never refunds cash/unpaid orders and never double-refunds.
+  Future<CancelOrderResult> retryRefund(
+    String id, {
+    bool simulateFailure = false,
+    OnlineRefundExecutor? executeOnlineRefund,
+  }) async {
+    await _ensureFallbackLoaded();
+    final col = _ordersCol;
+    final now = DateTime.now();
+
+    Future<CancelOrderResult> applyLocalOrSnapshot(Order order) async {
+      if (order.status != OrderStatus.cancelled) {
+        throw const OrderStateFailure(
+          'Only cancelled orders can be refunded.',
+        );
+      }
+      if (!order.payment.isOnlinePayment ||
+          order.paymentStatus == PaymentStatus.unpaid ||
+          order.paymentStatus == PaymentStatus.pending) {
+        throw const OrderStateFailure(
+          'Unpaid or cash orders cannot be refunded online.',
+        );
+      }
+      if (order.isRefundCompleted) {
+        throw const OrderStateFailure(
+          'This order has already been refunded.',
+        );
+      }
+
+      bool didFail = simulateFailure;
+      String? resolvedRefundId;
+      String failMsg = 'Sandbox refund retry failed.';
+      if (!simulateFailure && executeOnlineRefund != null) {
+        final res = await executeOnlineRefund(order);
+        didFail = !res.succeeded;
+        resolvedRefundId = res.refundId;
+        failMsg = res.failureReason ?? failMsg;
+      }
+
+      if (col != null) {
+        try {
+          if (didFail) {
+            await col.doc(id).update({
+              'refundStatus': RefundStatus.failed.value,
+              'refundAmount': order.total,
+              'refundFailureReason': failMsg,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            final updated = order.copyWith(
+              refundStatus: RefundStatus.failed,
+              refundAmount: order.total,
+              refundFailureReason: failMsg,
+              updatedAt: now,
+            );
+            return CancelOrderResult(
+              order: updated,
+              refundFailed: true,
+              refundAmount: order.total,
+            );
+          }
+
+          final refundId = resolvedRefundId ??
+              're_sandbox_${id}_${now.millisecondsSinceEpoch}';
+          await col.doc(id).update({
+            'paymentStatus': PaymentStatus.refunded.value,
+            'refundStatus': RefundStatus.refunded.value,
+            'refundAmount': order.total,
+            'refundedAt': Timestamp.fromDate(now),
+            'refundId': refundId,
+            'refundFailureReason': null,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          final updated = order.copyWith(
+            paymentStatus: PaymentStatus.refunded,
+            refundStatus: RefundStatus.refunded,
+            refundAmount: order.total,
+            refundedAt: now,
+            refundId: refundId,
+            refundFailureReason: null,
+            updatedAt: now,
+          );
+          if (_fallbackOrders.containsKey(id)) {
+            _fallbackOrders[id] = updated;
+            _notifyFallback();
+          }
+          return CancelOrderResult(
+            order: updated,
+            refundProcessed: true,
+            refundAmount: order.total,
+          );
+        } catch (e) {
+          _rethrowFirestoreError(e, 'retrying refund');
+        }
+      }
+
+      final updated = simulateFailure
+          ? order.copyWith(
+              refundStatus: RefundStatus.failed,
+              refundAmount: order.total,
+              refundFailureReason: 'Sandbox refund retry failed.',
+              updatedAt: now,
+            )
+          : order.copyWith(
+              paymentStatus: PaymentStatus.refunded,
+              refundStatus: RefundStatus.refunded,
+              refundAmount: order.total,
+              refundedAt: now,
+              refundId: 're_sandbox_${id}_${now.millisecondsSinceEpoch}',
+              refundFailureReason: null,
+              updatedAt: now,
+            );
+      _fallbackOrders[id] = updated;
+      _notifyFallback();
+      unawaited(_saveFallbackOrdersToPrefs());
+      return CancelOrderResult(
+        order: updated,
+        refundProcessed: !simulateFailure,
+        refundFailed: simulateFailure,
+        refundAmount: order.total,
+      );
+    }
+
+    if (col != null) {
+      final snap = await col.doc(id).get();
+      if (!snap.exists) {
+        throw NotFoundFailure('Order not found: $id');
+      }
+      return applyLocalOrSnapshot(Order.fromFirestore(snap));
+    }
+
+    final local = _fallbackOrders[id];
+    if (local == null) throw NotFoundFailure('Order not found: $id');
+    return applyLocalOrSnapshot(local);
   }
 
   /// Removes an abandoned unpaid draft order (e.g. customer cancelled Stripe sheet)
@@ -1089,6 +1462,55 @@ class OrderRepository {
               'ready',
               'out_for_delivery',
             ])
+            .snapshots()
+            .listen(
+              (s) {
+                hasFirestoreEmitted = true;
+                latestFirestore = s.docs.map(Order.fromFirestore).toList();
+                emit();
+              },
+              onError: (_) {
+                hasFirestoreEmitted = true;
+                emit();
+              },
+            );
+      }
+
+      controller.onCancel = () async {
+        await fallbackSub?.cancel();
+        await fsSub?.cancel();
+      };
+    });
+  }
+
+  /// Stream of cancelled orders across all types (for Staff/Admin Cancelled tab).
+  Stream<List<Order>> watchCancelledOrders() {
+    return Stream<List<Order>>.multi((controller) async {
+      await _ensureFallbackLoaded();
+      final col = _ordersCol;
+      List<Order> latestFirestore = const [];
+      bool hasFirestoreEmitted = col == null;
+      StreamSubscription<Map<String, Order>>? fallbackSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
+
+      void emit() {
+        if (controller.isClosed) return;
+        final combined = _mergeOrders(latestFirestore)
+            .where((o) => o.status == OrderStatus.cancelled)
+            .toList()
+          ..sort(_compareNewestFirst);
+        if (hasFirestoreEmitted || combined.isNotEmpty) {
+          controller.add(combined);
+        }
+      }
+
+      emit();
+
+      fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
+
+      if (col != null) {
+        fsSub = col
+            .where('status', isEqualTo: OrderStatus.cancelled.value)
             .snapshots()
             .listen(
               (s) {
@@ -1278,9 +1700,14 @@ class OrderRepository {
               next == OrderStatus.completed &&
               currentPayment == PaymentMethod.cash &&
               currentPaymentStatus != PaymentStatus.paid;
+          final existingDriverId = (data['driverId'] as String? ?? '').trim();
+          final shouldOpenPool = next == OrderStatus.ready &&
+              orderType == OrderType.delivery &&
+              existingDriverId.isEmpty;
 
           await docRef.update({
             'status': next.value,
+            'deliveryPoolOpen': shouldOpenPool,
             if (next == OrderStatus.outForDelivery)
               'driverStatus': 'out_for_delivery',
             if (next == OrderStatus.completed) ...{
@@ -1295,7 +1722,7 @@ class OrderRepository {
                 if (currentPaymentStatus != PaymentStatus.paid)
                   'paidAt': FieldValue.serverTimestamp(),
                 if (orderType == OrderType.delivery &&
-                    (data['driverId'] as String? ?? '').isNotEmpty)
+                    existingDriverId.isNotEmpty)
                   'driverStatus': 'delivered',
                 'stampEarned': true,
                 'tableReleased': true,
@@ -1304,12 +1731,8 @@ class OrderRepository {
             'updatedAt': FieldValue.serverTimestamp(),
           });
         }
-      } on AppException {
-        rethrow;
       } catch (e) {
-        if (local == null) {
-          throw ValidationFailure('Failed to advance order status: $e');
-        }
+        _rethrowFirestoreError(e, 'advancing order status');
       }
     }
 
@@ -1454,23 +1877,38 @@ class OrderRepository {
     });
   }
 
-  /// Stream delivery orders only (matches Driver read rule `resource.data.type == 'delivery'`).
-  Stream<List<Order>> watchDeliveryOrders() {
+  /// Stream delivery orders for a driver using least-privilege queries:
+  /// assigned orders (`driverId == uid`) + open ready pool (`deliveryPoolOpen == true`).
+  Stream<List<Order>> watchDeliveryOrders({String? driverUid}) {
     return Stream<List<Order>>.multi((controller) async {
       await _ensureFallbackLoaded();
       final col = _ordersCol;
-      List<Order> latestFirestore = const [];
-      bool hasFirestoreEmitted = col == null;
+      final cleanDriverUid = driverUid?.trim() ?? '';
+      List<Order> assignedFirestore = const [];
+      List<Order> poolFirestore = const [];
+      List<Order> legacyAllFirestore = const [];
+      bool hasAssignedEmitted = col == null || cleanDriverUid.isEmpty;
+      bool hasPoolEmitted = col == null;
+      bool hasLegacyEmitted = col == null || cleanDriverUid.isNotEmpty;
       StreamSubscription<Map<String, Order>>? fallbackSub;
-      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? assignedSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? poolSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? legacySub;
 
       void emit() {
         if (controller.isClosed) return;
-        final merged = _mergeOrders(latestFirestore)
+        final fsCombined = <String, Order>{
+          for (final o in legacyAllFirestore) o.id: o,
+          for (final o in poolFirestore) o.id: o,
+          for (final o in assignedFirestore) o.id: o,
+        };
+        final merged = _mergeOrders(fsCombined.values.toList())
             .where((o) => o.type == OrderType.delivery)
             .toList()
           ..sort(_compareNewestFirst);
-        if (hasFirestoreEmitted || merged.isNotEmpty) {
+        final allReady =
+            hasAssignedEmitted && hasPoolEmitted && hasLegacyEmitted;
+        if (allReady || merged.isNotEmpty) {
           controller.add(merged);
         }
       }
@@ -1480,25 +1918,59 @@ class OrderRepository {
       fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
 
       if (col != null) {
-        fsSub = col
-            .where('type', isEqualTo: OrderType.delivery.value)
-            .snapshots()
-            .listen(
-              (s) {
-                hasFirestoreEmitted = true;
-                latestFirestore = s.docs.map(Order.fromFirestore).toList();
-                emit();
-              },
-              onError: (_) {
-                hasFirestoreEmitted = true;
-                emit();
-              },
-            );
+        if (cleanDriverUid.isNotEmpty) {
+          assignedSub = col
+              .where('driverId', isEqualTo: cleanDriverUid)
+              .snapshots()
+              .listen(
+                (s) {
+                  hasAssignedEmitted = true;
+                  assignedFirestore = s.docs.map(Order.fromFirestore).toList();
+                  emit();
+                },
+                onError: (_) {
+                  hasAssignedEmitted = true;
+                  emit();
+                },
+              );
+          poolSub = col
+              .where('deliveryPoolOpen', isEqualTo: true)
+              .snapshots()
+              .listen(
+                (s) {
+                  hasPoolEmitted = true;
+                  poolFirestore = s.docs.map(Order.fromFirestore).toList();
+                  emit();
+                },
+                onError: (_) {
+                  hasPoolEmitted = true;
+                  emit();
+                },
+              );
+        } else {
+          hasPoolEmitted = true;
+          legacySub = col
+              .where('type', isEqualTo: OrderType.delivery.value)
+              .snapshots()
+              .listen(
+                (s) {
+                  hasLegacyEmitted = true;
+                  legacyAllFirestore = s.docs.map(Order.fromFirestore).toList();
+                  emit();
+                },
+                onError: (_) {
+                  hasLegacyEmitted = true;
+                  emit();
+                },
+              );
+        }
       }
 
       controller.onCancel = () async {
         await fallbackSub?.cancel();
-        await fsSub?.cancel();
+        await assignedSub?.cancel();
+        await poolSub?.cancel();
+        await legacySub?.cancel();
       };
     });
   }
@@ -1567,6 +2039,7 @@ class OrderRepository {
             'driverId': driverId,
             'driverName': driverName,
             if (driverPhone != null) 'driverPhone': driverPhone,
+            'deliveryPoolOpen': false,
             if (shouldMoveOutForDelivery)
               'status': OrderStatus.outForDelivery.value,
             'driverStatus':
@@ -1574,13 +2047,9 @@ class OrderRepository {
             'updatedAt': FieldValue.serverTimestamp(),
           });
         });
-      } on AppException {
-        rethrow;
       } catch (e) {
-        if (local == null) {
-          debugPrint('[Driver Sync] Failed to update Firestore with assigned driver: $e');
-          rethrow;
-        }
+        debugPrint('[Driver Sync] Failed to update Firestore with assigned driver: $e');
+        _rethrowFirestoreError(e, 'assigning driver');
       }
     }
   }
@@ -1615,6 +2084,7 @@ class OrderRepository {
         });
       } catch (e) {
         debugPrint('[Cashier] Failed to update Firestore with paid payment: $e');
+        _rethrowFirestoreError(e, 'marking payment paid');
       }
     }
   }
