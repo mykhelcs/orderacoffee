@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mailer/mailer.dart';
+import 'package:mailer/smtp_server.dart';
 import 'package:orderacoffee/backend/models/cart_line.dart';
 import 'package:orderacoffee/backend/models/menu_item.dart';
 import 'package:orderacoffee/backend/models/order.dart';
@@ -14,6 +16,8 @@ import 'package:orderacoffee/backend/repositories/loyalty_repository.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/repositories/user_repository.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
+import 'package:orderacoffee/backend/services/receipt_email_service.dart';
+import 'package:orderacoffee/backend/services/smtp_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/cart/cart_provider.dart';
@@ -304,7 +308,7 @@ void main() {
     });
 
     testWidgets(
-        'cancelling Stripe payment cancels unpaid order, keeps cart, and stays on Checkout',
+        'cancelling online sandbox payment cancels unpaid order, keeps cart, and stays on Checkout',
         (tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
@@ -371,7 +375,14 @@ void main() {
       expect(ordersSnap.docs, isEmpty);
     });
 
-    testWidgets('Pickup disables Cash and defaults to Card (Stripe)', (tester) async {
+    testWidgets('Pickup disables Cash and enables GCash, Maya, and Card without Stripe label', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -389,7 +400,89 @@ void main() {
         ),
       );
       expect(cashChip.onSelected, isNull);
-      expect(find.text('Card (Stripe)'), findsWidgets);
+      expect(find.textContaining('Stripe'), findsNothing);
+      expect(find.text('GCash'), findsWidgets);
+      expect(find.text('Maya'), findsOneWidget);
+      expect(find.text('Card'), findsOneWidget);
+
+      await tester.tap(find.text('Maya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Maya'), findsNWidgets(2));
+
+      await tester.tap(find.text('Card'));
+      await tester.pumpAndSettle();
+      expect(find.text('Card'), findsNWidgets(2));
+    });
+
+    testWidgets('Paying with Maya on Pickup completes sandbox payment and stores paid order', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final cartNotifier = CartNotifier();
+      cartNotifier.addLine(
+        const MenuItem(
+          id: 'espresso',
+          name: 'Espresso',
+          category: 'Hot Coffee',
+          description: 'Single shot',
+          basePrice: 110.0,
+        ),
+        const CartCustomizations(),
+        1,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          cartProvider.overrideWith((ref) => cartNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final router = GoRouter(
+        initialLocation: '/checkout',
+        routes: [
+          GoRoute(path: '/checkout', builder: (_, __) => const CheckoutScreen()),
+          GoRoute(
+            path: '/order/:id',
+            builder: (_, __) =>
+                const Scaffold(body: Text('Order Tracking Screen')),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Maya'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Place order'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Maya Payment'), findsOneWidget);
+      expect(find.textContaining('Stripe'), findsNothing);
+      await tester.tap(find.text('Authorize Payment Now'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Order Tracking Screen'), findsOneWidget);
+      expect(container.read(cartProvider).lines, isEmpty);
+      final ordersSnap = await fakeFs.collection('orders').get();
+      expect(ordersSnap.docs.length, 1);
+      expect(ordersSnap.docs.first.data()['payment'], 'maya');
+      expect(ordersSnap.docs.first.data()['paymentStatus'], 'paid');
+      expect(ordersSnap.docs.first.data()['paidAt'], isNotNull);
     });
 
     testWidgets('Delivery prompts with Location Settings shortcut when GPS service is off and still allows manual entry', (tester) async {
@@ -548,6 +641,178 @@ void main() {
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
       expect(find.text('Backup Phone: +63 918 123 4567'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Dine-In + Card blocks empty card fields, saves confirmed order to Firestore, shows in customer & staff streams, and sends receipt only after payment confirmation',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      ReceiptEmailService.clearSentHistory();
+      final sentOrders = <String>[];
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final userRepo = UserRepository(firestore: fakeFs);
+      const cust = UserProfile(
+        uid: 'cust-dinein-card-1',
+        name: 'Marco Santos',
+        email: 'marco@cafego.ph',
+        phone: '+63 917 555 0000',
+        role: 'customer',
+      );
+      await userRepo.createProfile(cust);
+      final authRepo = AuthRepository(
+        auth: MockFirebaseAuth(
+          signedIn: true,
+          mockUser: MockUser(
+            uid: cust.uid,
+            email: cust.email,
+            displayName: cust.name,
+          ),
+        ),
+        firestore: fakeFs,
+      );
+
+      final cartNotifier = CartNotifier();
+      cartNotifier.addLine(
+        const MenuItem(
+          id: 'mocha',
+          name: 'Mocha',
+          category: 'Hot Coffee',
+          description: 'Rich chocolate espresso',
+          basePrice: 150.0,
+        ),
+        const CartCustomizations(),
+        1,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          cartProvider.overrideWith((ref) => cartNotifier),
+          authProvider.overrideWith(
+            (_) => _TestAuthNotifier(
+              authRepo,
+              userRepo,
+              initialProfile: cust,
+            ),
+          ),
+          receiptEmailServiceProvider.overrideWithValue(
+            ReceiptEmailService(
+              smtpService: SmtpService(
+                username: 'cafego@gmail.com',
+                password: 'apppassword123456',
+                senderEmail: 'cafego@gmail.com',
+                sendFunction: (Message msg, SmtpServer server) async {
+                  sentOrders.add(msg.subject ?? '');
+                  return SendReport(
+                    msg,
+                    DateTime.now(),
+                    DateTime.now(),
+                    DateTime.now(),
+                  );
+                },
+              ),
+              webhookUrlOverride: '',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final router = GoRouter(
+        initialLocation: '/checkout',
+        routes: [
+          GoRoute(path: '/checkout', builder: (_, __) => const CheckoutScreen()),
+          GoRoute(
+            path: '/order/:id',
+            builder: (_, __) =>
+                const Scaffold(body: Text('Order Tracking Screen')),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Dine-In and select Card
+      await tester.tap(find.text('Dine-In'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Card'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Place order'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Card Payment'), findsOneWidget);
+
+      // Attempt Authorize Payment Now with EMPTY card number / expiry / CVC
+      await tester.tap(find.text('Authorize Payment Now'));
+      await tester.pumpAndSettle();
+
+      // Must block payment with clear validation error, stay pending, and send zero emails
+      expect(find.text('Order Tracking Screen'), findsNothing);
+      expect(find.textContaining('Enter'), findsOneWidget);
+      var ordersSnap = await fakeFs.collection('orders').get();
+      expect(ordersSnap.docs.length, 1);
+      expect(ordersSnap.docs.first.data()['paymentStatus'], 'pending');
+      expect(sentOrders, isEmpty);
+
+      // Fill card inputs cleanly
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Card Number (Visa / Mastercard)'),
+        '4242424242424242',
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'MM/YY'), '12/28');
+      await tester.enterText(find.widgetWithText(TextField, 'CVC'), '123');
+      await tester.pump();
+
+      await tester.tap(find.text('Authorize Payment Now'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Order Tracking Screen'), findsOneWidget);
+      expect(container.read(cartProvider).lines, isEmpty);
+
+      // Verify Firestore doc has Dine-In + Card + Paid + table + branch
+      ordersSnap = await fakeFs.collection('orders').get();
+      expect(ordersSnap.docs.length, 1);
+      final data = ordersSnap.docs.first.data();
+      expect(data['userId'], cust.uid);
+      expect(data['type'], 'dine-in');
+      expect(data['payment'], 'card');
+      expect(data['paymentStatus'], 'paid');
+      expect(data['status'], 'received');
+      expect(data['tableNo'], isNotEmpty);
+      expect(data['branchId'], isNotEmpty);
+      expect(data['paidAt'], isNotNull);
+
+      // Verify both Customer active orders and Staff live queue show the order
+      final orderDocId = ordersSnap.docs.first.id;
+      final (custActive, staffQueue) = await tester.runAsync(() async {
+        final active = await orderRepo
+            .watchMyActiveOrders(cust.uid)
+            .firstWhere((orders) => orders.any((o) => o.id == orderDocId))
+            .timeout(const Duration(seconds: 5));
+        final queue = await orderRepo
+            .liveQueue()
+            .firstWhere((orders) => orders.any((o) => o.id == orderDocId))
+            .timeout(const Duration(seconds: 5));
+        return (active, queue);
+      }) as (List<Order>, List<Order>);
+      expect(custActive.map((o) => o.id), contains(orderDocId));
+      expect(staffQueue.map((o) => o.id), contains(orderDocId));
+      expect(sentOrders.length, 1);
+      expect(sentOrders.first, contains('PAID'));
     });
   });
 }

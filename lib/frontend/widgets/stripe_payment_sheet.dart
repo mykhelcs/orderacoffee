@@ -11,21 +11,34 @@ import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 import 'package:orderacoffee/frontend/services/stripe_payment_bridge.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'brand_button.dart';
-import 'ghost_button.dart';
 
-/// Opens an interactive Stripe payment modal sheet supporting:
-/// - **Live Stripe Test/Production PaymentSheet** (mobile via `flutter_stripe`)
-///   or **Stripe.js Payment Element** (web) whenever Stripe keys are set.
-/// - **Sandbox Test Card Form** with instant runtime Stripe key configuration.
+/// Validates that required Card inputs are non-empty before sandbox authorization.
+String? validateOnlineCardFields({
+  required String holderName,
+  required String cardNumber,
+  required String expiry,
+  required String cvc,
+}) {
+  if (holderName.trim().isEmpty) return 'Enter cardholder name.';
+  if (cardNumber.trim().isEmpty) return 'Enter card number.';
+  if (expiry.trim().isEmpty) return 'Enter card expiry (MM/YY).';
+  if (cvc.trim().isEmpty) return 'Enter CVC security code.';
+  return null;
+}
+
+/// Opens an interactive sandbox online payment sheet supporting GCash, Maya,
+/// and Card without external gateway branding.
 ///
-/// Returns `true` only when payment has been authorized/verified, or `false` if
-/// the user cancelled or dismissed the sheet.
-Future<bool> showStripePaymentSheet({
+/// Returns `true` only when payment has been authorized, or `false` if the user
+/// cancelled or dismissed the sheet.
+Future<bool> showOnlinePaymentSheet({
   required BuildContext context,
   required WidgetRef ref,
   required String orderId,
-  required StripePaymentIntentResult initialIntent,
+  required PaymentMethod paymentMethod,
+  required String referenceId,
   required double amount,
+  StripePaymentIntentResult? initialIntent,
 }) async {
   final result = await showModalBottomSheet<bool>(
     context: context,
@@ -33,71 +46,99 @@ Future<bool> showStripePaymentSheet({
     isDismissible: false,
     enableDrag: false,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _StripePaymentSheetBody(
+    builder: (ctx) => _OnlinePaymentSheetBody(
       orderId: orderId,
-      initialIntent: initialIntent,
+      paymentMethod: paymentMethod,
+      referenceId: referenceId,
       amount: amount,
+      initialIntent: initialIntent,
     ),
   );
 
   return result ?? false;
 }
 
-class _StripePaymentSheetBody extends ConsumerStatefulWidget {
-  const _StripePaymentSheetBody({
+/// Legacy compatibility wrapper routing Card payment into the sandbox sheet.
+Future<bool> showStripePaymentSheet({
+  required BuildContext context,
+  required WidgetRef ref,
+  required String orderId,
+  required StripePaymentIntentResult initialIntent,
+  required double amount,
+}) =>
+    showOnlinePaymentSheet(
+      context: context,
+      ref: ref,
+      orderId: orderId,
+      paymentMethod: PaymentMethod.card,
+      referenceId: initialIntent.id,
+      amount: amount,
+      initialIntent: initialIntent,
+    );
+
+class _OnlinePaymentSheetBody extends ConsumerStatefulWidget {
+  const _OnlinePaymentSheetBody({
     required this.orderId,
-    required this.initialIntent,
+    required this.paymentMethod,
+    required this.referenceId,
     required this.amount,
+    this.initialIntent,
   });
 
   final String orderId;
-  final StripePaymentIntentResult initialIntent;
+  final PaymentMethod paymentMethod;
+  final String referenceId;
   final double amount;
+  final StripePaymentIntentResult? initialIntent;
 
   @override
-  ConsumerState<_StripePaymentSheetBody> createState() =>
-      _StripePaymentSheetBodyState();
+  ConsumerState<_OnlinePaymentSheetBody> createState() =>
+      _OnlinePaymentSheetBodyState();
 }
 
-class _StripePaymentSheetBodyState
-    extends ConsumerState<_StripePaymentSheetBody> {
+class _OnlinePaymentSheetBodyState
+    extends ConsumerState<_OnlinePaymentSheetBody> {
   late final TextEditingController _cardNameCtrl;
   late final TextEditingController _cardNumCtrl;
   late final TextEditingController _cardExpCtrl;
   late final TextEditingController _cardCvcCtrl;
-  late final TextEditingController _pubKeyCtrl;
-  late final TextEditingController _secKeyCtrl;
+  late final TextEditingController _walletMobileCtrl;
 
-  late StripePaymentIntentResult _activeIntent;
   bool _isAuthorizing = false;
-  bool _showApiKeyBox = false;
   String? _gatewayError;
+
+  bool get _isCard =>
+      widget.paymentMethod == PaymentMethod.card ||
+      widget.paymentMethod == PaymentMethod.stripe;
+
+  IconData get _methodIcon => switch (widget.paymentMethod) {
+        PaymentMethod.gcash => Icons.account_balance_wallet_rounded,
+        PaymentMethod.maya => Icons.qr_code_scanner_rounded,
+        _ => Icons.credit_card_rounded,
+      };
 
   @override
   void initState() {
     super.initState();
-    _cardNameCtrl =
-        TextEditingController(text: ref.read(authProvider).profile?.name ?? '');
+    final profile = ref.read(authProvider).profile;
+    _cardNameCtrl = TextEditingController(text: profile?.name ?? '');
     _cardNumCtrl = TextEditingController();
     _cardExpCtrl = TextEditingController();
     _cardCvcCtrl = TextEditingController();
-    _pubKeyCtrl =
-        TextEditingController(text: StripeConfig.effectivePublicKey);
-    _secKeyCtrl =
-        TextEditingController(text: StripeConfig.effectiveSecretKey);
-    _activeIntent = widget.initialIntent;
-    _gatewayError = widget.initialIntent.apiError;
+    _walletMobileCtrl = TextEditingController(text: profile?.phone ?? '');
+    _gatewayError = widget.initialIntent?.apiError;
   }
 
   @override
   void dispose() {
-    StripePaymentBridge.disposeWebSession(_activeIntent.clientSecret);
+    if (widget.initialIntent != null) {
+      StripePaymentBridge.disposeWebSession(widget.initialIntent!.clientSecret);
+    }
     _cardNameCtrl.dispose();
     _cardNumCtrl.dispose();
     _cardExpCtrl.dispose();
     _cardCvcCtrl.dispose();
-    _pubKeyCtrl.dispose();
-    _secKeyCtrl.dispose();
+    _walletMobileCtrl.dispose();
     super.dispose();
   }
 
@@ -109,9 +150,6 @@ class _StripePaymentSheetBodyState
     final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
     final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
     final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
-
-    final isLiveMode =
-        !_activeIntent.isSimulated && StripeConfig.isLiveFrontendReady;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -139,8 +177,8 @@ class _StripePaymentSheetBodyState
                           color: AppColors.ok.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Icon(
-                          Icons.credit_card_rounded,
+                        child: Icon(
+                          _methodIcon,
                           color: AppColors.ok,
                           size: 20,
                         ),
@@ -150,7 +188,7 @@ class _StripePaymentSheetBodyState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Stripe Payment',
+                            '${widget.paymentMethod.label} Payment',
                             style: GoogleFonts.figtree(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
@@ -158,9 +196,7 @@ class _StripePaymentSheetBodyState
                             ),
                           ),
                           Text(
-                            isLiveMode
-                                ? 'Live Stripe PaymentIntent (Card / Wallets)'
-                                : 'Sandbox Gateway (Card Test Mode)',
+                            'Sandbox Gateway (Test Mode)',
                             style: GoogleFonts.figtree(
                               fontSize: 11.5,
                               color: muteCol,
@@ -200,7 +236,7 @@ class _StripePaymentSheetBodyState
                           ),
                         ),
                         Text(
-                          PaymentMethod.stripe.label,
+                          widget.paymentMethod.label,
                           style: GoogleFonts.figtree(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -235,7 +271,7 @@ class _StripePaymentSheetBodyState
                       children: [
                         Expanded(
                           child: Text(
-                            'PaymentIntent: ${_activeIntent.id}',
+                            'Reference: ${widget.referenceId}',
                             style: GoogleFonts.figtree(
                               fontSize: 11.5,
                               color: muteCol,
@@ -245,7 +281,7 @@ class _StripePaymentSheetBodyState
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Copy PaymentIntent ID',
+                          tooltip: 'Copy Reference ID',
                           icon: Icon(
                             Icons.copy_rounded,
                             size: 16,
@@ -258,11 +294,11 @@ class _StripePaymentSheetBodyState
                           ),
                           onPressed: () {
                             Clipboard.setData(
-                              ClipboardData(text: _activeIntent.id),
+                              ClipboardData(text: widget.referenceId),
                             );
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Stripe PaymentIntent ID copied!'),
+                                content: Text('Payment reference copied!'),
                               ),
                             );
                           },
@@ -273,50 +309,7 @@ class _StripePaymentSheetBodyState
                 ),
               ),
               const SizedBox(height: 14),
-              if (isLiveMode) ...[
-                if (StripePaymentBridge.isWebPlatform) ...[
-                  StripePaymentBridge.buildWebPaymentElement(
-                    publicKey: StripeConfig.effectivePublicKey,
-                    clientSecret: _activeIntent.clientSecret,
-                    onMountError: (err) {
-                      if (!mounted) return;
-                      setState(() => _gatewayError = err);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                ] else ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.ok.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.ok.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.lock_outline_rounded,
-                          color: AppColors.ok,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Tap below to open the secure native Stripe PaymentSheet.',
-                            style: GoogleFonts.figtree(
-                              fontSize: 12,
-                              color: inkCol,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-              ] else ...[
+              if (_isCard) ...[
                 TextField(
                   controller: _cardNameCtrl,
                   decoration: const InputDecoration(
@@ -361,6 +354,46 @@ class _StripePaymentSheetBodyState
                     ),
                   ],
                 ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.ok.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.ok.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _methodIcon,
+                        color: AppColors.ok,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Sandbox ${widget.paymentMethod.label} wallet enabled. Tap Authorize Payment Now to confirm your test payment immediately.',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            color: inkCol,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _walletMobileCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: '${widget.paymentMethod.label} Mobile Number (Optional)',
+                    hintText: '+63 9XX XXX XXXX',
+                    prefixIcon: const Icon(Icons.phone_android_rounded),
+                  ),
+                ),
               ],
               if (_gatewayError != null) ...[
                 const SizedBox(height: 8),
@@ -373,194 +406,58 @@ class _StripePaymentSheetBodyState
                   ),
                 ),
               ],
-              if (!isLiveMode) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () {
-                      setState(() => _showApiKeyBox = !_showApiKeyBox);
-                    },
-                    icon: const Icon(Icons.vpn_key_outlined, size: 16),
-                    label: Text(
-                      _showApiKeyBox
-                          ? 'Hide Stripe API Key Setup'
-                          : 'Connect Live Stripe Test Keys',
-                      style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                if (_showApiKeyBox) ...[
-                  TextField(
-                    controller: _pubKeyCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Stripe Publishable Key (pk_test_...)',
-                      hintText: 'pk_test_...',
-                      prefixIcon: Icon(Icons.public_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _secKeyCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Stripe Secret Key (sk_test_...)',
-                      hintText: 'sk_test_...',
-                      prefixIcon: Icon(Icons.key_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  GhostButton(
-                    label: 'Save Keys & Load Stripe Payment Element',
-                    icon: Icons.lock_open_rounded,
-                    onPressed: _isAuthorizing
-                        ? null
-                        : () async {
-                            final pk = _pubKeyCtrl.text.trim();
-                            final sk = _secKeyCtrl.text.trim();
-                            if (!pk.startsWith('pk_') || !sk.startsWith('sk_')) {
-                              setState(() {
-                                _gatewayError =
-                                    'Enter valid Stripe keys (pk_test_... and sk_test_...).';
-                              });
-                              return;
-                            }
-                            setState(() {
-                              _isAuthorizing = true;
-                              _gatewayError = null;
-                            });
-                            await StripeConfig.setRuntimePublicKey(pk);
-                            await StripeConfig.setRuntimeSecretKey(sk);
-                            final order = await ref
-                                .read(orderRepositoryProvider)
-                                .getOrder(widget.orderId);
-                            final refreshed = await ref
-                                .read(ordersProvider.notifier)
-                                .createOrRefreshStripeIntent(order);
-                            if (!mounted) return;
-                            setState(() {
-                              _isAuthorizing = false;
-                              _activeIntent = refreshed;
-                              _gatewayError = refreshed.apiError;
-                            });
-                          },
-                  ),
-                ],
-              ],
               const SizedBox(height: 14),
-              if (isLiveMode) ...[
-                BrandButton(
-                  label: StripePaymentBridge.isWebPlatform
-                      ? 'Pay with Stripe'
-                      : 'Open Stripe Payment Sheet',
-                  trailing: peso(widget.amount),
-                  isLoading: _isAuthorizing,
-                  onPressed: _isAuthorizing
-                      ? null
-                      : () async {
-                          setState(() {
-                            _isAuthorizing = true;
-                            _gatewayError = null;
-                          });
-                          final result =
-                              await StripePaymentBridge.confirmPayment(
-                            publicKey: StripeConfig.effectivePublicKey,
-                            clientSecret: _activeIntent.clientSecret,
-                            isDark: isDark,
+              BrandButton(
+                label: 'Authorize Payment Now',
+                trailing: peso(widget.amount),
+                isLoading: _isAuthorizing,
+                onPressed: _isAuthorizing
+                    ? null
+                    : () async {
+                        if (_isCard) {
+                          final validationError = validateOnlineCardFields(
+                            holderName: _cardNameCtrl.text,
+                            cardNumber: _cardNumCtrl.text,
+                            expiry: _cardExpCtrl.text,
+                            cvc: _cardCvcCtrl.text,
                           );
-                          if (!mounted) return;
-                          if (result.succeeded) {
-                            await ref
-                                .read(ordersProvider.notifier)
-                                .completeStripePayment(
-                                  widget.orderId,
-                                  paymentIntentId:
-                                      result.paymentIntentId ?? _activeIntent.id,
-                                  paymentMethodId: result.paymentMethodId,
-                                );
-                            if (context.mounted) {
-                              Navigator.of(context).pop(true);
-                            }
-                          } else {
-                            if (!result.cancelled) {
-                              await ref
-                                  .read(ordersProvider.notifier)
-                                  .failStripePayment(
-                                    widget.orderId,
-                                    reason: result.errorMessage,
-                                  );
-                            }
-                            if (!mounted) return;
-                            setState(() {
-                              _isAuthorizing = false;
-                              _gatewayError = result.errorMessage ??
-                                  'Payment was not completed.';
-                            });
-                          }
-                        },
-                ),
-                const SizedBox(height: 8),
-                GhostButton(
-                  label: 'Verify Stripe Payment Status',
-                  icon: Icons.refresh_rounded,
-                  onPressed: _isAuthorizing
-                      ? null
-                      : () async {
-                          setState(() {
-                            _isAuthorizing = true;
-                            _gatewayError = null;
-                          });
-                          final status = await ref
-                              .read(ordersProvider.notifier)
-                              .verifyStripePayment(
-                                widget.orderId,
-                                _activeIntent.id,
-                              );
-                          if (!context.mounted) return;
-                          setState(() => _isAuthorizing = false);
-                          if (status == PaymentStatus.paid) {
-                            Navigator.of(context).pop(true);
-                          } else {
-                            setState(() {
-                              _gatewayError =
-                                  'Payment still ${status.name}. Complete the card form above.';
-                            });
-                          }
-                        },
-                ),
-              ] else ...[
-                BrandButton(
-                  label: 'Authorize Payment Now',
-                  trailing: peso(widget.amount),
-                  isLoading: _isAuthorizing,
-                  onPressed: _isAuthorizing
-                      ? null
-                      : () async {
-                          final digits = _cardNumCtrl.text
-                              .replaceAll(RegExp(r'\D'), '');
-                          if (digits.isNotEmpty && digits.length < 12) {
-                            setState(() {
-                              _gatewayError =
-                                  'Enter a valid card number or leave blank for sandbox test.';
-                            });
+                          if (validationError != null) {
+                            setState(() => _gatewayError = validationError);
                             return;
                           }
-                          setState(() => _isAuthorizing = true);
-                          await ref
-                              .read(ordersProvider.notifier)
-                              .completeStripePayment(
-                                widget.orderId,
-                                paymentIntentId: _activeIntent.id,
-                              );
+                        }
+                        setState(() {
+                          _isAuthorizing = true;
+                          _gatewayError = null;
+                        });
+                        try {
+                          final notifier = ref.read(ordersProvider.notifier);
+                          if (widget.paymentMethod.isStripe) {
+                            await notifier.completeStripePayment(
+                              widget.orderId,
+                              paymentIntentId: widget.referenceId,
+                            );
+                          } else {
+                            await notifier.completePayMongoPayment(
+                              widget.orderId,
+                              paymentId:
+                                  'sandbox_${widget.paymentMethod.value}_${DateTime.now().millisecondsSinceEpoch}',
+                            );
+                          }
                           if (context.mounted) {
                             Navigator.of(context).pop(true);
                           }
-                        },
-                ),
-              ],
+                        } catch (e) {
+                          if (mounted) {
+                            setState(() {
+                              _isAuthorizing = false;
+                              _gatewayError =
+                                  'Could not confirm payment: $e';
+                            });
+                          }
+                        }
+                      },
+              ),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,

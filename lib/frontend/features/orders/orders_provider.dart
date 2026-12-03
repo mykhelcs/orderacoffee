@@ -141,6 +141,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     this._ref,
     ReceiptEmailService? receiptEmailService,
     StripeService? stripe,
+    this.useSandboxPayMongo = true,
   ])  : _paymongo = paymongo ?? PayMongoService(),
         _receiptEmail = receiptEmailService ?? ReceiptEmailService(),
         _stripe = stripe ?? StripeService(),
@@ -151,6 +152,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   final Ref? _ref;
   final ReceiptEmailService _receiptEmail;
   final StripeService _stripe;
+  final bool useSandboxPayMongo;
 
   void selectTrackingOrder(String orderId) {
     state = state.copyWith(trackingOrderId: orderId);
@@ -212,6 +214,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         session = await _paymongo.createCheckoutSession(
           orderId: allocatedOrderId,
           draft: draft,
+          sandbox: useSandboxPayMongo,
         );
         effectiveDraft = OrderDraft(
           userId: draft.userId,
@@ -330,9 +333,9 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     }
   }
 
-  /// Deletes an abandoned unpaid Stripe draft so unpaid orders do not linger
+  /// Deletes an abandoned unpaid online draft so unpaid orders do not linger
   /// in Order History and the customer can modify their cart in Checkout.
-  Future<void> cancelAbandonedStripeOrder(
+  Future<void> cancelAbandonedOnlineOrder(
     String orderId, {
     String? paymentIntentId,
   }) async {
@@ -362,8 +365,15 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     state = state.copyWith(
       clearTrackingOrderId: true,
       clearStripeIntent: true,
+      clearPaymongoSession: true,
     );
   }
+
+  Future<void> cancelAbandonedStripeOrder(
+    String orderId, {
+    String? paymentIntentId,
+  }) =>
+      cancelAbandonedOnlineOrder(orderId, paymentIntentId: paymentIntentId);
 
   Future<void> completeStripePayment(
     String orderId, {
@@ -469,6 +479,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       PaymentStatus.paid,
       paymongoPaymentId:
           paymentId ?? 'pay_${DateTime.now().millisecondsSinceEpoch}',
+      paidAt: DateTime.now(),
     );
     unawaited(_autoSendReceiptForOrder(orderId));
   }
@@ -504,6 +515,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     final session = await _paymongo.createCheckoutSession(
       orderId: order.id,
       draft: draft,
+      sandbox: useSandboxPayMongo,
     );
     await _repo.updatePaymentStatus(
       order.id,

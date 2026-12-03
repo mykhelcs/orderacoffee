@@ -468,5 +468,16 @@ void main() {
       expect(await repository.watchMyActiveOrders('user_isolated_b').first, isEmpty);
       expect(await repository.getOrderHistory('user_isolated_b'), isEmpty);
     });
+
+    test('updatePaymentStatus throws when order document does not exist in Firestore instead of swallowing failure', () async {
+      await expectLater(
+        () => repository.updatePaymentStatus(
+          'missing-order-id',
+          PaymentStatus.paid,
+          paymongoPaymentId: 'pay_test_1',
+        ),
+        throwsA(isA<AppException>()),
+      );
+    });
   });
 }

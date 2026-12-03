@@ -282,13 +282,14 @@ class PayMongoService {
   Future<PayMongoCheckoutSession> createCheckoutSession({
     required String orderId,
     required OrderDraft draft,
+    bool sandbox = false,
   }) async {
     final payload = buildCheckoutPayload(orderId: orderId, draft: draft);
     final amountCentavos = (draft.total * 100).round();
     final methodType = draft.payment.paymongoMethodType;
     String? apiError;
 
-    if (PayMongoConfig.isConfigured) {
+    if (!sandbox && PayMongoConfig.isConfigured) {
       final basicAuth =
           'Basic ${base64Encode(utf8.encode('${PayMongoConfig.effectiveSecretKey}:'))}';
       final headers = {
@@ -381,8 +382,12 @@ class PayMongoService {
   /// Queries PayMongo's Checkout Session API (`GET /v1/checkout_sessions/{id}`)
   /// or Payment Links API (`GET /v1/links/{id}`) to verify whether payment has
   /// completed (`paid`) or is still pending.
-  Future<PaymentStatus> retrieveCheckoutSessionStatus(String sessionId) async {
-    if (!PayMongoConfig.isConfigured ||
+  Future<PaymentStatus> retrieveCheckoutSessionStatus(
+    String sessionId, {
+    bool sandbox = false,
+  }) async {
+    if (sandbox ||
+        !PayMongoConfig.isConfigured ||
         sessionId.isEmpty ||
         sessionId.startsWith('cs_test_')) {
       return PaymentStatus.pending;

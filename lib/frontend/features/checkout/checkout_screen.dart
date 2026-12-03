@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -80,6 +81,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   // Pickup sub-choice: 'To-Go' or 'Dine-In'
   String _pickupSubChoice = 'To-Go';
+  bool _isSubmittingOrder = false;
 
   @override
   void initState() {
@@ -137,11 +139,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   PaymentMethod get _effectivePayment {
     if (_selectedType != OrderType.delivery) {
-      // In-store orders (Pickup To-Go & Dine-In) require online Stripe payment.
-      return PaymentMethod.stripe;
+      // In-store orders (Pickup To-Go & Dine-In) require an online payment method.
+      if (_selectedPayment != null &&
+          _selectedPayment != PaymentMethod.cash &&
+          _selectedPayment!.isOnlinePayment) {
+        return _selectedPayment!;
+      }
+      return PaymentMethod.gcash;
     }
     if (_selectedPayment == PaymentMethod.cash ||
-        _selectedPayment == PaymentMethod.stripe) {
+        (_selectedPayment != null && _selectedPayment!.isOnlinePayment)) {
       return _selectedPayment!;
     }
     return PaymentMethod.cash;
@@ -568,7 +575,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   Future<void> _handlePlaceOrder() async {
-    if (ref.read(ordersProvider).isPlacingOrder) return;
+    if (_isSubmittingOrder || ref.read(ordersProvider).isPlacingOrder) return;
 
     if (!_isFormValid()) {
       setState(() {
@@ -580,6 +587,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final cart = ref.read(cartProvider);
     if (cart.lines.isEmpty) return;
 
+    setState(() {
+      _isSubmittingOrder = true;
+      _validationError = null;
+    });
+
     final authState = ref.read(authProvider);
     final user = authState.profile;
     var resolvedUserId = user?.uid.trim() ?? '';
@@ -587,6 +599,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       try {
         resolvedUserId = FirebaseAuth.instance.currentUser?.uid.trim() ?? '';
       } catch (_) {}
+    }
+    if (Firebase.apps.isNotEmpty && resolvedUserId.isEmpty) {
+      setState(() {
+        _isSubmittingOrder = false;
+        _validationError = 'Please sign in again before placing an order.';
+      });
+      return;
     }
     final userId = resolvedUserId;
     final userName = user?.name ?? 'Customer';
@@ -659,19 +678,26 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final orderId = await ref.read(ordersProvider.notifier).placeOrder(draft);
       if (!mounted) return;
 
-      final stripeIntent = ref.read(ordersProvider).lastStripeIntent;
-      if (paymentMethod.isStripe && stripeIntent != null) {
-        final paid = await showStripePaymentSheet(
+      final ordersStateAfterPlace = ref.read(ordersProvider);
+      final stripeIntent = ordersStateAfterPlace.lastStripeIntent;
+      final paymongoSession = ordersStateAfterPlace.lastPaymongoSession;
+      if (paymentMethod.isOnlinePayment) {
+        final referenceId = paymongoSession?.id ??
+            stripeIntent?.id ??
+            'sandbox_${paymentMethod.value}_$orderId';
+        final paid = await showOnlinePaymentSheet(
           context: context,
           ref: ref,
           orderId: orderId,
+          paymentMethod: paymentMethod,
+          referenceId: referenceId,
           initialIntent: stripeIntent,
           amount: draft.total,
         );
         if (!paid) {
-          await ref.read(ordersProvider.notifier).cancelAbandonedStripeOrder(
+          await ref.read(ordersProvider.notifier).cancelAbandonedOnlineOrder(
                 orderId,
-                paymentIntentId: stripeIntent.id,
+                paymentIntentId: stripeIntent?.id,
               );
           if (discount > 0 && redeemedInThisAttempt) {
             final currentStamps = ref.read(authProvider).profile?.stamps ?? 0;
@@ -721,6 +747,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmittingOrder = false);
+      }
     }
   }
 
@@ -761,7 +791,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
     const availablePaymentMethods = [
       PaymentMethod.cash,
-      PaymentMethod.stripe,
+      PaymentMethod.gcash,
+      PaymentMethod.maya,
+      PaymentMethod.card,
     ];
 
     return Scaffold(
@@ -1341,7 +1373,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               ],
             ],
             const SizedBox(height: 14),
-            // Payment Info & Stripe Selector Card
+            // Payment Info & Online Selector Card
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -1386,7 +1418,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           ? Icons.block_rounded
                           : switch (method) {
                               PaymentMethod.cash => Icons.payments_outlined,
-                              PaymentMethod.stripe => Icons.credit_card_rounded,
+                              PaymentMethod.gcash =>
+                                Icons.account_balance_wallet_rounded,
+                              PaymentMethod.maya => Icons.qr_code_scanner_rounded,
                               _ => Icons.credit_card_rounded,
                             };
                       return ChoiceChip(
@@ -1428,10 +1462,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   const SizedBox(height: 8),
                   Text(
                     _selectedType != OrderType.delivery
-                        ? 'Cash payment is disabled for in-store pickup and dine-in orders. Instant authorization via ${paymentMethod.label}.'
+                        ? 'Cash payment is disabled for in-store pickup and dine-in orders. Instant sandbox authorization via ${paymentMethod.label}.'
                         : paymentMethod.isOnlinePayment
-                            ? 'Instant payment authorization via Stripe (Card, Apple Pay, Google Pay). Kitchen starts preparing immediately once paid.'
-                            : 'Order stays in queue until payment is confirmed by cashier/staff before preparation begins.',
+                            ? 'Sandbox payment authorization via ${paymentMethod.label}. Kitchen starts preparing immediately once paid.'
+                            : 'Cash will be collected upon delivery.',
                     style: GoogleFonts.figtree(
                       fontSize: 11.5,
                       color: muteCol,
@@ -1675,7 +1709,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               label: 'Place order',
               trailing: peso(grandTotal),
               isLoading: ordersState.isPlacingOrder,
-              onPressed: canPlace ? _handlePlaceOrder : null,
+              onPressed: (canPlace &&
+                      !_isSubmittingOrder &&
+                      !ordersState.isPlacingOrder)
+                  ? _handlePlaceOrder
+                  : null,
             ),
             const SizedBox(height: 20),
           ],

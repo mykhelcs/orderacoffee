@@ -70,7 +70,7 @@ enum PaymentMethod {
 
   String get label => switch (this) {
         PaymentMethod.cash => 'Cash on delivery',
-        PaymentMethod.stripe => 'Card (Stripe)',
+        PaymentMethod.stripe => 'Card',
         PaymentMethod.counter => 'Pay at counter',
         PaymentMethod.gcash => 'GCash',
         PaymentMethod.maya => 'Maya',
@@ -472,9 +472,7 @@ class Order {
 
   String get productTitle {
     if (items.isEmpty) return 'CafeGO Order';
-    if (items.length == 1) return items.first.name;
-    if (items.length == 2) return '${items[0].name}, ${items[1].name}';
-    return '${items.first.name} + ${items.length - 1} more';
+    return items.map((i) => i.name).join(', ');
   }
 
   /// Primary item display title used on customer order cards without inline "+N more".

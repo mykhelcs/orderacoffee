@@ -337,9 +337,9 @@ class OrderRepository {
 
     final col = _ordersCol;
     if (col != null) {
+      final docRef =
+          (orderId != null && orderId.isNotEmpty) ? col.doc(orderId) : col.doc();
       try {
-        final docRef =
-            (orderId != null && orderId.isNotEmpty) ? col.doc(orderId) : col.doc();
         await docRef.set({
           ...draft.toMap(),
           'branchId': draft.branchId ?? selectedBranch.id,
@@ -358,9 +358,18 @@ class OrderRepository {
         debugPrint(
             '[Firebase Sync] Order ${docRef.id} successfully written to Cloud Firestore for user ${draft.userId} (${draft.userName})!');
         return docRef.id;
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          throw PermissionFailure(
+            'Database permission denied while saving order: ${e.message ?? e.code}',
+          );
+        }
+        throw ValidationFailure(
+          'Failed to save order to Cloud Firestore: ${e.message ?? e.code}',
+        );
       } catch (e) {
-        debugPrint(
-            'Firestore order write restricted ($e). Using resilient local store.');
+        if (e is AppException) rethrow;
+        throw ValidationFailure('Failed to save order to Cloud Firestore: $e');
       }
     }
 
@@ -440,6 +449,48 @@ class OrderRepository {
     final resolvedPaidAt = paidAt ??
         (paymentStatus == PaymentStatus.paid ? DateTime.now() : null);
     final local = _fallbackOrders[id];
+    final col = _ordersCol;
+    if (col != null) {
+      try {
+        await col.doc(id).update({
+          'paymentStatus': paymentStatus.value,
+          if (paymongoCheckoutId != null)
+            'paymongoCheckoutId': paymongoCheckoutId,
+          if (paymongoCheckoutUrl != null)
+            'paymongoCheckoutUrl': paymongoCheckoutUrl,
+          if (paymongoPaymentId != null) 'paymongoPaymentId': paymongoPaymentId,
+          if (stripePaymentIntentId != null)
+            'stripePaymentIntentId': stripePaymentIntentId,
+          if (stripePaymentId != null) 'stripePaymentId': stripePaymentId,
+          if (stripePaymentMethodId != null)
+            'stripePaymentMethodId': stripePaymentMethodId,
+          if (stripePaymentFailureReason != null)
+            'stripePaymentFailureReason': stripePaymentFailureReason,
+          if (paymentStatus == PaymentStatus.paid)
+            'paidAt': paidAt != null
+                ? Timestamp.fromDate(paidAt)
+                : FieldValue.serverTimestamp(),
+          if (hasCleanEmail) 'userEmail': cleanEmail,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          throw PermissionFailure(
+            'Payment update permission denied: ${e.message ?? e.code}',
+          );
+        }
+        if (e.code == 'not-found') {
+          throw NotFoundFailure('Order not found in Cloud Firestore: $id');
+        }
+        throw ValidationFailure(
+          'Failed to update payment status: ${e.message ?? e.code}',
+        );
+      } catch (e) {
+        if (e is AppException) rethrow;
+        throw ValidationFailure('Failed to update payment status: $e');
+      }
+    }
+
     if (local != null) {
       _fallbackOrders[id] = local.copyWith(
         paymentStatus: paymentStatus,
@@ -457,39 +508,11 @@ class OrderRepository {
         userEmail: hasCleanEmail ? cleanEmail : local.userEmail,
         updatedAt: DateTime.now(),
       );
-      _unsyncedOrderIds.add(id);
-      _notifyFallback();
-      if (_firestore == null) {
+      if (col == null) {
+        _unsyncedOrderIds.add(id);
         unawaited(_saveFallbackOrdersToPrefs());
       }
-    }
-
-    final col = _ordersCol;
-    if (col == null) return;
-    try {
-      await col.doc(id).update({
-        'paymentStatus': paymentStatus.value,
-        if (paymongoCheckoutId != null)
-          'paymongoCheckoutId': paymongoCheckoutId,
-        if (paymongoCheckoutUrl != null)
-          'paymongoCheckoutUrl': paymongoCheckoutUrl,
-        if (paymongoPaymentId != null) 'paymongoPaymentId': paymongoPaymentId,
-        if (stripePaymentIntentId != null)
-          'stripePaymentIntentId': stripePaymentIntentId,
-        if (stripePaymentId != null) 'stripePaymentId': stripePaymentId,
-        if (stripePaymentMethodId != null)
-          'stripePaymentMethodId': stripePaymentMethodId,
-        if (stripePaymentFailureReason != null)
-          'stripePaymentFailureReason': stripePaymentFailureReason,
-        if (paymentStatus == PaymentStatus.paid)
-          'paidAt': paidAt != null
-              ? Timestamp.fromDate(paidAt)
-              : FieldValue.serverTimestamp(),
-        if (hasCleanEmail) 'userEmail': cleanEmail,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {
-      // Local fallback already updated
+      _notifyFallback();
     }
   }
 

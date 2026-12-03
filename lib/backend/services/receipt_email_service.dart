@@ -227,6 +227,19 @@ class ReceiptEmailService {
     final plainTextBody = buildPlainTextReceipt(order);
     final htmlBody = buildHtmlReceipt(order);
 
+    if (order.paymentStatus != PaymentStatus.paid) {
+      return ReceiptEmailResult(
+        sent: false,
+        recipientEmail: email,
+        subject: subject,
+        plainTextBody: plainTextBody,
+        htmlBody: htmlBody,
+        channel: 'none',
+        errorMessage:
+            'Receipt cannot be emailed until payment is confirmed.',
+      );
+    }
+
     if (email.isEmpty || !email.contains('@')) {
       return ReceiptEmailResult(
         sent: false,

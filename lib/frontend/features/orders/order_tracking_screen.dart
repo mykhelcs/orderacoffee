@@ -516,11 +516,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                   if (!context.mounted) return;
                                   final message = switch (status) {
                                     PaymentStatus.paid =>
-                                      'Payment verified via Stripe!',
+                                      'Payment verified!',
                                     PaymentStatus.failed =>
-                                      'Stripe reported this payment as failed or cancelled.',
+                                      'Payment was reported as failed or cancelled.',
                                     _ =>
-                                      'Payment is still awaiting completion on Stripe.',
+                                      'Payment is still awaiting confirmation.',
                                   };
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
@@ -575,8 +575,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                         Expanded(
                                           child: Text(
                                             isFailed
-                                                ? 'Stripe Payment Failed — Retry'
-                                                : 'Complete Stripe Payment',
+                                                ? 'Card Payment Failed — Retry'
+                                                : 'Complete Card Payment',
                                             style: GoogleFonts.figtree(
                                               fontSize: 15,
                                               fontWeight: FontWeight.w700,
@@ -591,7 +591,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                       (order.stripePaymentFailureReason ?? '')
                                               .isNotEmpty
                                           ? order.stripePaymentFailureReason!
-                                          : 'Complete your card or wallet payment via Stripe so baristas can start preparing your order.',
+                                          : 'Complete your online payment so baristas can start preparing your order.',
                                       style: GoogleFonts.figtree(
                                         fontSize: 12.5,
                                         color: isFailed
@@ -602,7 +602,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                     if (intentId.isNotEmpty) ...[
                                       const SizedBox(height: 6),
                                       Text(
-                                        'PaymentIntent: $intentId',
+                                        'Reference: $intentId',
                                         style: GoogleFonts.figtree(
                                           fontSize: 11,
                                           color: muteCol,
@@ -612,8 +612,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                     const SizedBox(height: 14),
                                     BrandButton(
                                       label: isFailed
-                                          ? 'Retry Stripe Payment'
-                                          : 'Pay with Stripe',
+                                          ? 'Retry Card Payment'
+                                          : 'Pay with Card',
                                       trailing: peso(order.total),
                                       isLoading: isBusy,
                                       onPressed:
@@ -624,7 +624,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                       SizedBox(
                                         width: double.infinity,
                                         child: GhostButton(
-                                          label: 'Verify Stripe Status',
+                                          label: 'Verify Payment Status',
                                           icon: Icons.verified_rounded,
                                           onPressed: isBusy
                                               ? null
@@ -797,34 +797,32 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                     ),
                                     const SizedBox(height: 12),
                                     Text(
-                                      isLiveConfigured
-                                          ? 'Continue to hosted PayMongo Checkout:'
-                                          : 'Or authorize payment directly:',
+                                      isLiveSession
+                                          ? 'Continue to hosted checkout:'
+                                          : 'Authorize sandbox payment:',
                                       style: GoogleFonts.figtree(
                                         fontSize: 12,
                                         color: muteCol,
                                       ),
                                     ),
                                     const SizedBox(height: 12),
-                                    if (isLiveConfigured) ...[
+                                    if (isLiveSession) ...[
                                       BrandButton(
-                                        label: 'Open PayMongo Checkout',
+                                        label: 'Open Hosted Checkout',
                                         trailing: peso(order.total),
                                         isLoading: isBusy,
                                         onPressed: isBusy ? null : openCheckout,
                                       ),
-                                      if (isLiveSession) ...[
-                                        const SizedBox(height: 10),
-                                        SizedBox(
-                                          width: double.infinity,
-                                          child: GhostButton(
-                                            label: 'Verify PayMongo Status',
-                                            icon: Icons.verified_rounded,
-                                            onPressed:
-                                                isBusy ? null : verifyStatus,
-                                          ),
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: GhostButton(
+                                          label: 'Verify Payment Status',
+                                          icon: Icons.verified_rounded,
+                                          onPressed:
+                                              isBusy ? null : verifyStatus,
                                         ),
-                                      ],
+                                      ),
                                     ] else ...[
                                       BrandButton(
                                         label: 'PAY',
@@ -836,16 +834,6 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                                                 order.id,
                                               );
                                         },
-                                      ),
-                                      const SizedBox(height: 10),
-                                      SizedBox(
-                                        width: double.infinity,
-                                        child: GhostButton(
-                                          label: 'Open PayMongo Checkout',
-                                          icon: Icons.open_in_new_rounded,
-                                          onPressed:
-                                              isBusy ? null : openCheckout,
-                                        ),
                                       ),
                                     ],
                                   ],

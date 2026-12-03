@@ -95,5 +95,34 @@ void main() {
       expect(result.sent, isFalse);
       expect(ReceiptEmailService.sentRecipientFor(samplePaidOrder.id), isNull);
     });
+
+    test('blocks sending receipt when order paymentStatus is not paid', () async {
+      bool sendCalled = false;
+      final configuredSmtp = SmtpService(
+        username: 'cafego@gmail.com',
+        password: 'apppassword123456',
+        senderEmail: 'cafego@gmail.com',
+        sendFunction: (Message message, SmtpServer server) async {
+          sendCalled = true;
+          return SendReport(message, DateTime.now(), DateTime.now(), DateTime.now());
+        },
+      );
+      final service = ReceiptEmailService(
+        smtpService: configuredSmtp,
+        webhookUrlOverride: '',
+      );
+
+      final pendingOrder = samplePaidOrder.copyWith(
+        id: 'ORD-PENDING-1',
+        paymentStatus: PaymentStatus.pending,
+      );
+      final result = await service.sendOrderReceipt(pendingOrder);
+
+      expect(result.sent, isFalse);
+      expect(result.channel, 'none');
+      expect(result.errorMessage, contains('confirmed'));
+      expect(sendCalled, isFalse);
+      expect(ReceiptEmailService.sentRecipientFor('ORD-PENDING-1'), isNull);
+    });
   });
 }
