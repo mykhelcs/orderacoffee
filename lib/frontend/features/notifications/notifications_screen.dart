@@ -130,42 +130,70 @@ class NotificationsScreen extends ConsumerWidget {
       body: notificationsAsync.isLoading && !notificationsAsync.hasValue
           ? const Center(child: CircularProgressIndicator())
           : items.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.notifications_none_rounded,
-                          size: 48,
-                          color: muteCol,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'All caught up!',
-                          style: GoogleFonts.playfairDisplay(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: inkCol,
+              ? LayoutBuilder(
+                  builder: (context, constraints) {
+                    return RefreshIndicator(
+                      onRefresh: () async {
+                        ref.invalidate(notificationsStreamProvider);
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 250),
+                        );
+                      },
+                      child: SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: constraints.maxHeight,
+                          ),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(32),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.notifications_none_rounded,
+                                    size: 48,
+                                    color: muteCol,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'All caught up!',
+                                    style: GoogleFonts.playfairDisplay(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: inkCol,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Order updates, cancellations, and refund alerts appear here in real time.',
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 13,
+                                      color: muteCol,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Order updates, cancellations, and refund alerts appear here in real time.',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.figtree(
-                            fontSize: 13,
-                            color: muteCol,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
+              : RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(notificationsStreamProvider);
+                    await Future<void>.delayed(
+                      const Duration(milliseconds: 250),
+                    );
+                  },
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    itemCount: items.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final item = items[index];
@@ -260,6 +288,7 @@ class NotificationsScreen extends ConsumerWidget {
                       ),
                     );
                   },
+                  ),
                 ),
     );
   }

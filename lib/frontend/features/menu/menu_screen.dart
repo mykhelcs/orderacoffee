@@ -54,10 +54,19 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
       ...kCategories.where((c) => c != 'All'),
     ];
 
-    return ListView(
-      controller: _scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      children: [
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(menuStreamProvider);
+        try {
+          await ref.read(authProvider.notifier).refreshProfile();
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      },
+      child: ListView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        children: [
         // Luxury CafeGO Hero Banner
         Container(
           margin: const EdgeInsets.only(bottom: 16),
@@ -542,6 +551,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         ],
         const SizedBox(height: 24),
       ],
+      ),
     );
   }
 }

@@ -49,6 +49,25 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     super.dispose();
   }
 
+  Future<void> _refreshAdminOrders() async {
+    ref.invalidate(allOrdersStreamProvider);
+    ref.invalidate(liveQueueStreamProvider);
+    ref.invalidate(completedTodayProvider);
+    ref.invalidate(topSellingItemsProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+
+  Future<void> _refreshAdminCatalog() async {
+    ref.invalidate(allMenuStreamProvider);
+    ref.invalidate(menuStreamProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+
+  Future<void> _refreshAdminUsers() async {
+    ref.invalidate(allUsersStreamProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+
   void _showMenuItemEditor({MenuItem? existing}) {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final priceCtrl = TextEditingController(
@@ -721,10 +740,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               : Column(
                   children: [
                     Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        itemCount: pagedOrders.length,
-                        itemBuilder: (context, index) {
+                      child: RefreshIndicator(
+                        onRefresh: _refreshAdminOrders,
+                        child: ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          itemCount: pagedOrders.length,
+                          itemBuilder: (context, index) {
                           final order = pagedOrders[index];
                     final nextStatus = order.nextWorkflowStatus;
 
@@ -828,7 +850,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                           : null,
                     );
                   },
-                ),
+                        ),
+                      ),
               ),
               if (totalPages > 1)
                 Padding(
@@ -977,9 +1000,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     style: GoogleFonts.figtree(color: muteCol),
                   ),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  itemCount: filteredItems.length,
+              : RefreshIndicator(
+                  onRefresh: _refreshAdminCatalog,
+                  child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    itemCount: filteredItems.length,
                   itemBuilder: (context, index) {
                     final item = filteredItems[index];
 
@@ -1205,6 +1231,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     );
                   },
                 ),
+              ),
         ),
       ],
     );
@@ -1240,11 +1267,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         ? todayRevenue / effectiveCompleted.length
         : 0.0;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          'Financial Overview',
+    return RefreshIndicator(
+      onRefresh: _refreshAdminOrders,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            'Financial Overview',
           style: GoogleFonts.playfairDisplay(fontSize: 20, fontWeight: FontWeight.bold, color: inkCol),
         ),
         const SizedBox(height: 12),
@@ -1412,7 +1442,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               }).toList(),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1430,10 +1461,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   ) {
     final users = ref.watch(allUsersStreamProvider).valueOrNull ?? [];
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Wrap(
+    return RefreshIndicator(
+      onRefresh: _refreshAdminUsers,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
@@ -1562,7 +1596,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               ),
             );
           }),
-      ],
+        ],
+      ),
     );
   }
 }

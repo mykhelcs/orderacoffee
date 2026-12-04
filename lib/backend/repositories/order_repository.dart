@@ -1940,6 +1940,7 @@ class OrderRepository {
       if (col != null) {
         if (cleanDriverUid.isNotEmpty) {
           assignedSub = col
+              .where('type', isEqualTo: OrderType.delivery.value)
               .where('driverId', isEqualTo: cleanDriverUid)
               .snapshots()
               .listen(
@@ -1948,12 +1949,15 @@ class OrderRepository {
                   assignedFirestore = s.docs.map(Order.fromFirestore).toList();
                   emit();
                 },
-                onError: (_) {
+                onError: (e) {
+                  debugPrint('[Driver Assigned Stream] $e');
                   hasAssignedEmitted = true;
                   emit();
                 },
               );
           poolSub = col
+              .where('type', isEqualTo: OrderType.delivery.value)
+              .where('status', isEqualTo: OrderStatus.ready.value)
               .where('deliveryPoolOpen', isEqualTo: true)
               .snapshots()
               .listen(
@@ -1962,7 +1966,8 @@ class OrderRepository {
                   poolFirestore = s.docs.map(Order.fromFirestore).toList();
                   emit();
                 },
-                onError: (_) {
+                onError: (e) {
+                  debugPrint('[Driver Pool Stream] $e');
                   hasPoolEmitted = true;
                   emit();
                 },

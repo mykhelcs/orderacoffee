@@ -441,5 +441,56 @@ void main() {
       expect(saved.data()?['paymentStatus'], 'paid');
       expect(saved.data()?['paidAt'], isNotNull);
     });
+
+    testWidgets('Ready delivery pool order appears on DriverScreen and supports pull-to-refresh', (tester) async {
+      final fakeFs = FakeFirebaseFirestore();
+      final orderRepo = OrderRepository(firestore: fakeFs);
+      final userRepo = UserRepository(firestore: fakeFs);
+      final authRepo = AuthRepository(
+        auth: MockFirebaseAuth(),
+        firestore: fakeFs,
+      );
+      await userRepo.createProfile(testDriver);
+
+      final orderId = await orderRepo.placeOrder(const OrderDraft(
+        userId: 'cust_pool_1',
+        userName: 'Pool Customer',
+        customerPhone: '+63 917 888 9999',
+        items: [OrderItem(itemId: 'mocha', name: 'Mocha', qty: 1, unitPrice: 150)],
+        subtotal: 150,
+        deliveryFee: 45,
+        type: OrderType.delivery,
+        address: 'Cebu Business Park',
+        deliveryLat: 10.318,
+        deliveryLng: 123.905,
+        payment: PaymentMethod.cash,
+      ));
+      await orderRepo.advanceStatus(orderId, OrderStatus.preparing);
+      await orderRepo.advanceStatus(orderId, OrderStatus.ready);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            userRepositoryProvider.overrideWithValue(userRepo),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            authProvider.overrideWith((ref) => FakeAuthNotifier(testDriver)),
+          ],
+          child: const MaterialApp(home: DriverScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Order marked Ready ("Awaiting Rider Pickup" on staff side) shows up on rider side
+      expect(find.text('Available Orders Pool (1)'), findsOneWidget);
+      expect(find.text('Pool Customer'), findsOneWidget);
+      expect(find.text('Accept Delivery'), findsOneWidget);
+
+      // Pull-to-refresh RefreshIndicator is present and responds to downward drag
+      expect(find.byType(RefreshIndicator), findsOneWidget);
+      await tester.drag(find.text('Pool Customer'), const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Pool Customer'), findsOneWidget);
+    });
   });
 }

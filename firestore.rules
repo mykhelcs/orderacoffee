@@ -140,8 +140,7 @@ service cloud.firestore {
         (isDriver() && resource.data.type == 'delivery' && (
           resource.data.driverId == request.auth.uid ||
           (resource.data.status == 'ready' &&
-           resource.data.deliveryPoolOpen == true &&
-           (!('driverId' in resource.data) || resource.data.driverId == null))
+           resource.data.deliveryPoolOpen == true)
         ))
       );
       allow update: if isStaffOrAdmin() || (

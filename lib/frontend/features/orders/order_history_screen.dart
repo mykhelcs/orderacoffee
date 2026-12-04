@@ -108,38 +108,60 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    Future<void> refreshOrders() async {
+      if (uid.isNotEmpty) {
+        ref.invalidate(activeOrdersStreamProvider(uid));
+        ref.invalidate(orderHistoryStreamProvider(uid));
+      }
+      ref.invalidate(menuStreamProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+
     if (activeOrders.isEmpty && historyOrders.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(48),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'No orders yet',
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: inkCol,
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return RefreshIndicator(
+            onRefresh: refreshOrders,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(48),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'No orders yet',
+                          style: GoogleFonts.playfairDisplay(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Your past orders and favorites will show up here for one-tap reordering.',
+                          style: GoogleFonts.figtree(
+                            fontSize: 14,
+                            color: muteCol,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 20),
+                        GhostButton(
+                          label: 'Start an order',
+                          onPressed: () => context.go('/'),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Your past orders and favorites will show up here for one-tap reordering.',
-                style: GoogleFonts.figtree(
-                  fontSize: 14,
-                  color: muteCol,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              GhostButton(
-                label: 'Start an order',
-                onPressed: () => context.go('/'),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       );
     }
 
@@ -173,9 +195,12 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
       );
     }
 
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      children: [
+    return RefreshIndicator(
+      onRefresh: refreshOrders,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        children: [
         Text(
           'Your orders',
           style: GoogleFonts.playfairDisplay(
@@ -280,6 +305,7 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
           ),
         ],
       ],
+      ),
     );
   }
 

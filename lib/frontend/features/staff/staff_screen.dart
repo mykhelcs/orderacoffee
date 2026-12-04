@@ -741,37 +741,67 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
             // ── Queue Tickets List ──
             Expanded(
               child: queue.isEmpty
-                  ? Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.done_all_rounded, size: 48, color: brandCol),
-                            const SizedBox(height: 12),
-                            Text(
-                              'All Orders Cleared!',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.playfairDisplay(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: inkCol,
+                  ? LayoutBuilder(
+                      builder: (context, constraints) {
+                        return RefreshIndicator(
+                          onRefresh: () async {
+                            ref.invalidate(liveQueueStreamProvider);
+                            ref.invalidate(cancelledOrdersStreamProvider);
+                            await Future<void>.delayed(
+                              const Duration(milliseconds: 250),
+                            );
+                          },
+                          child: SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: constraints.maxHeight,
+                              ),
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.done_all_rounded, size: 48, color: brandCol),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'All Orders Cleared!',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.playfairDisplay(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                          color: inkCol,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'New customer orders will ring here automatically.',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.figtree(color: muteCol, fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'New customer orders will ring here automatically.',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.figtree(color: muteCol, fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      itemCount: queue.length,
+                  : RefreshIndicator(
+                      onRefresh: () async {
+                        ref.invalidate(liveQueueStreamProvider);
+                        ref.invalidate(cancelledOrdersStreamProvider);
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 250),
+                        );
+                      },
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        itemCount: queue.length,
                       itemBuilder: (context, index) {
                         final order = queue[index];
                         final elapsed = _formatElapsedTime(order.createdAt);
@@ -1285,6 +1315,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                           ),
                         );
                       },
+                      ),
                     ),
             ),
           ],

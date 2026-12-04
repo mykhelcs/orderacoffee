@@ -29,6 +29,14 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
   bool _isLiveGpsSharing = false;
   String? _activeOrderId;
 
+  Future<void> _refreshDriverFeed() async {
+    ref.invalidate(deliveryOrdersStreamProvider);
+    try {
+      await ref.read(authProvider.notifier).refreshProfile();
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+
   Future<void> _toggleLiveGps(Order order) async {
     final notifier = ref.read(driverProvider);
     if (_isLiveGpsSharing) {
@@ -346,9 +354,12 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     final isCOD = order.payment == PaymentMethod.cash &&
         order.paymentStatus != PaymentStatus.paid;
 
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      children: [
+    return RefreshIndicator(
+      onRefresh: _refreshDriverFeed,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        children: [
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -710,7 +721,8 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
             ],
           ),
         ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -728,36 +740,80 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     String? driverPhone,
   ) {
     if (!isOnline) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.bedtime_outlined, size: 48, color: muteCol),
-            const SizedBox(height: 12),
-            Text(
-              'You are Currently Offline',
-              style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return RefreshIndicator(
+            onRefresh: _refreshDriverFeed,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.bedtime_outlined, size: 48, color: muteCol),
+                        const SizedBox(height: 12),
+                        Text(
+                          'You are Currently Offline',
+                          style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Turn switch online above to view available delivery orders.',
+                          style: GoogleFonts.figtree(color: muteCol),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-            Text('Turn switch online above to view available delivery orders.', style: GoogleFonts.figtree(color: muteCol)),
-          ],
-        ),
+          );
+        },
       );
     }
 
     if (orders.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.moped_rounded, size: 48, color: brandCol),
-            const SizedBox(height: 12),
-            Text(
-              'Looking for Delivery Orders...',
-              style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return RefreshIndicator(
+            onRefresh: _refreshDriverFeed,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.moped_rounded, size: 48, color: brandCol),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Looking for Delivery Orders...',
+                          style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Ready delivery orders will appear here once prepared by the kitchen.',
+                          style: GoogleFonts.figtree(color: muteCol),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-            Text('Ready delivery orders will appear here once prepared by the kitchen.', style: GoogleFonts.figtree(color: muteCol)),
-          ],
-        ),
+          );
+        },
       );
     }
 
@@ -773,9 +829,12 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
         ),
         const SizedBox(height: 6),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            itemCount: orders.length,
+          child: RefreshIndicator(
+            onRefresh: _refreshDriverFeed,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              itemCount: orders.length,
             itemBuilder: (context, i) {
               final o = orders[i];
               return Container(
@@ -860,6 +919,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                 ),
               );
             },
+          ),
           ),
         ),
       ],

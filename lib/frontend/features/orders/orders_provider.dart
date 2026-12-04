@@ -81,7 +81,8 @@ final allOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
 /// Stream of delivery orders scoped to the signed-in driver (`driverId == uid` + open pool).
 final deliveryOrdersStreamProvider = StreamProvider<List<Order>>((ref) {
   final profile = ref.watch(authProvider).profile;
-  final driverUid = (profile?.role == 'driver') ? profile?.uid : null;
+  final driverUid =
+      (profile?.role.trim().toLowerCase() == 'driver') ? profile?.uid : null;
   return ref
       .watch(orderRepositoryProvider)
       .watchDeliveryOrders(driverUid: driverUid);

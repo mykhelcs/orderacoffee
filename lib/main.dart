@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -126,6 +127,14 @@ class _CafeGoAppState extends ConsumerState<CafeGoApp> {
       title: 'CafeGO',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: foregroundNotificationMessengerKey,
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+        },
+      ),
       theme: appLightTheme,
       darkTheme: appDarkTheme,
       themeMode: themeMode,
