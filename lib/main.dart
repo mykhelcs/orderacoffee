@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import 'backend/config/firebase_options.dart';
 import 'backend/repositories/order_repository.dart';
+import 'backend/services/cloudinary_service.dart';
 import 'backend/services/notification_service.dart';
 import 'backend/services/smtp_config.dart';
 import 'backend/services/stripe_service.dart';
@@ -34,6 +35,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SmtpConfig.loadPlatformDefaults();
   await StripeConfig.loadPlatformDefaults();
+  await CloudinaryConfig.loadPlatformDefaults();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,

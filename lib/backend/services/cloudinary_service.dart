@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:orderacoffee/core/errors/failures.dart';
 
@@ -9,26 +10,80 @@ import 'package:orderacoffee/core/errors/failures.dart';
 ///   CLOUDINARY_CLOUD_NAME=<your_cloud_name>
 ///   CLOUDINARY_UPLOAD_PRESET=<your_unsigned_preset>
 ///   CLOUDINARY_FOLDER=cafego
+///
+/// On Android, also automatically falls back to values loaded from `.env` via
+/// `BuildConfig` when `--dart-define` flags were not passed.
 class CloudinaryConfig {
   CloudinaryConfig._();
 
-  static const String cloudName = String.fromEnvironment(
+  static const MethodChannel _channel =
+      MethodChannel('orderacoffee/cloudinary_config');
+
+  static const String _compileCloudName = String.fromEnvironment(
     'CLOUDINARY_CLOUD_NAME',
     defaultValue: '',
   );
 
-  static const String uploadPreset = String.fromEnvironment(
+  static const String _compileUploadPreset = String.fromEnvironment(
     'CLOUDINARY_UPLOAD_PRESET',
     defaultValue: '',
   );
 
-  static const String defaultFolder = String.fromEnvironment(
+  static const String _compileDefaultFolder = String.fromEnvironment(
     'CLOUDINARY_FOLDER',
     defaultValue: 'cafego',
   );
 
+  static String? _runtimeCloudName;
+  static String? _runtimeUploadPreset;
+  static String? _runtimeDefaultFolder;
+
+  static String get cloudName =>
+      _compileCloudName.trim().isNotEmpty
+          ? _compileCloudName.trim()
+          : (_runtimeCloudName ?? '').trim();
+
+  static String get uploadPreset =>
+      _compileUploadPreset.trim().isNotEmpty
+          ? _compileUploadPreset.trim()
+          : (_runtimeUploadPreset ?? '').trim();
+
+  static String get defaultFolder {
+    final compiled = _compileDefaultFolder.trim();
+    if (compiled.isNotEmpty && compiled != 'cafego') return compiled;
+    final runtime = (_runtimeDefaultFolder ?? '').trim();
+    return runtime.isNotEmpty ? runtime : (compiled.isNotEmpty ? compiled : 'cafego');
+  }
+
   static bool get isConfigured =>
       cloudName.trim().isNotEmpty && uploadPreset.trim().isNotEmpty;
+
+  /// Loads Cloudinary config exposed by the Android host (`BuildConfig`) when
+  /// `--dart-define` flags were not supplied. Safe no-op on other platforms.
+  static Future<void> loadPlatformDefaults() async {
+    if (isConfigured || kIsWeb) return;
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final raw = await _channel
+          .invokeMapMethod<String, dynamic>('getCloudinaryConfig');
+      if (raw == null) return;
+      final cloudVal = (raw['cloudName'] as String? ?? '').trim();
+      final presetVal = (raw['uploadPreset'] as String? ?? '').trim();
+      final folderVal = (raw['folder'] as String? ?? '').trim();
+      if (cloudVal.isNotEmpty) _runtimeCloudName = cloudVal;
+      if (presetVal.isNotEmpty) _runtimeUploadPreset = presetVal;
+      if (folderVal.isNotEmpty) _runtimeDefaultFolder = folderVal;
+    } catch (_) {
+      // Safe no-op in widget/unit tests or unsupported hosts.
+    }
+  }
+
+  @visibleForTesting
+  static void resetRuntimeDefaultsForTest() {
+    _runtimeCloudName = null;
+    _runtimeUploadPreset = null;
+    _runtimeDefaultFolder = null;
+  }
 }
 
 /// Spark-plan-compatible image upload client using Cloudinary unsigned upload presets.

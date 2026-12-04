@@ -65,6 +65,9 @@ android {
         smtpField("SMTP_SENDER_NAME", "CafeGO")
         smtpField("STRIPE_PUBLIC_KEY", "")
         smtpField("STRIPE_SECRET_KEY", "")
+        smtpField("CLOUDINARY_CLOUD_NAME", "")
+        smtpField("CLOUDINARY_UPLOAD_PRESET", "")
+        smtpField("CLOUDINARY_FOLDER", "cafego")
     }
 
     buildTypes {

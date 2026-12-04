@@ -48,6 +48,23 @@ class MainActivity : FlutterFragmentActivity() {
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            "orderacoffee/cloudinary_config"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "getCloudinaryConfig") {
+                result.success(
+                    mapOf(
+                        "cloudName" to BuildConfig.CLOUDINARY_CLOUD_NAME,
+                        "uploadPreset" to BuildConfig.CLOUDINARY_UPLOAD_PRESET,
+                        "folder" to BuildConfig.CLOUDINARY_FOLDER
+                    )
+                )
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             "orderacoffee/external_launcher"
         ).setMethodCallHandler { call, result ->
             if (call.method == "openExternalUrl") {

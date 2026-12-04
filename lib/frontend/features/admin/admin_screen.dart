@@ -246,6 +246,18 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                         }
                                       },
                               ),
+                              if (imgCtrl.text.contains('res.cloudinary.com'))
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'Hosted on Cloudinary',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF2E7D32),
+                                    ),
+                                  ),
+                                ),
                               if (imgCtrl.text.isNotEmpty)
                                 TextButton(
                                   onPressed: () => setDialogState(() => imgCtrl.clear()),
@@ -265,6 +277,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: imgCtrl,
+                      onChanged: (_) => setDialogState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Or Image URL',
                         hintText: 'https://...',
@@ -1198,15 +1211,25 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                             ),
                             clipBehavior: Clip.antiAlias,
                             child: item.imageUrl != null && item.imageUrl!.isNotEmpty
-                                ? Image.network(
-                                    item.imageUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Icon(
-                                      Icons.coffee_rounded,
-                                      size: 26,
-                                      color: brandCol,
-                                    ),
-                                  )
+                                ? (item.imageUrl!.startsWith('data:image')
+                                    ? Image.memory(
+                                        base64Decode(item.imageUrl!.split(',').last),
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Icon(
+                                          Icons.coffee_rounded,
+                                          size: 26,
+                                          color: brandCol,
+                                        ),
+                                      )
+                                    : Image.network(
+                                        item.imageUrl!,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Icon(
+                                          Icons.coffee_rounded,
+                                          size: 26,
+                                          color: brandCol,
+                                        ),
+                                      ))
                                 : Icon(Icons.coffee_rounded, size: 26, color: brandCol),
                           );
 
