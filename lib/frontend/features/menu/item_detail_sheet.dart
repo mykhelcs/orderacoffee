@@ -1019,24 +1019,30 @@ class _ItemDetailSheetState extends ConsumerState<ItemDetailSheet> {
                           child: Container(
                             height: 44,
                             padding:
-                                const EdgeInsets.symmetric(horizontal: 18),
+                                const EdgeInsets.symmetric(horizontal: 12),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  widget.editLine != null
-                                      ? 'Save Changes'
-                                      : 'Add to Cart',
-                                  style: GoogleFonts.figtree(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: activePillText,
+                                Flexible(
+                                  child: Text(
+                                    widget.editLine != null
+                                        ? 'Save Changes'
+                                        : 'Add to Cart',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: activePillText,
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(width: 6),
                                 Text(
                                   peso(_calculateTotal()),
+                                  maxLines: 1,
                                   style: GoogleFonts.figtree(
-                                    fontSize: 14.5,
+                                    fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
                                     color: activePillText,
                                   ),

@@ -1404,19 +1404,29 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Payment Method',
-                        style: GoogleFonts.figtree(
-                          fontSize: 15,
-                          color: muteCol,
+                      Flexible(
+                        child: Text(
+                          'Payment Method',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.figtree(
+                            fontSize: 15,
+                            color: muteCol,
+                          ),
                         ),
                       ),
-                      Text(
-                        paymentLabel,
-                        style: GoogleFonts.figtree(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: inkCol,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          paymentLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: GoogleFonts.figtree(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
                         ),
                       ),
                     ],

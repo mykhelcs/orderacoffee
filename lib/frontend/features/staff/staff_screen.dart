@@ -123,225 +123,12 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
   }
 
   void _showCashierDrawer(BuildContext context, Order order) {
-    final total = order.total;
-    final cashCtrl = TextEditingController(text: total.toStringAsFixed(0));
-    double cashReceived = total;
-    double change = 0.0;
-
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final theme = Theme.of(ctx);
-            final isDark = theme.brightness == Brightness.dark;
-            final cardBg = isDark ? AppColors.cardDark : AppColors.cardLight;
-            final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
-            final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
-            final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
-
-            void updateCash(double val) {
-              setSheetState(() {
-                cashReceived = val;
-                cashCtrl.text = val.toStringAsFixed(0);
-                change = cashReceived >= total ? cashReceived - total : 0.0;
-              });
-            }
-
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(ctx).viewInsets.bottom,
-              ),
-              child: Container(
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  border: Border.all(color: lineCol),
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: lineCol,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Cash Register / Payment',
-                          style: GoogleFonts.playfairDisplay(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            color: inkCol,
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      'Customer: ${order.userName.isNotEmpty ? order.userName : 'Customer'} • Method: ${order.payment.label}',
-                      style: GoogleFonts.figtree(color: Colors.grey, fontSize: 13),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Total Due Banner
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: brandCol.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Total Amount Due',
-                            style: GoogleFonts.figtree(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: inkCol,
-                            ),
-                          ),
-                          Text(
-                            peso(total),
-                            style: GoogleFonts.figtree(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              color: brandCol,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Quick Cash Chips
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        ActionChip(
-                          label: const Text('Exact'),
-                          onPressed: () => updateCash(total),
-                        ),
-                        ActionChip(
-                          label: const Text('₱500'),
-                          onPressed: () => updateCash(500.0),
-                        ),
-                        ActionChip(
-                          label: const Text('₱1,000'),
-                          onPressed: () => updateCash(1000.0),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Amount Received Field
-                    TextField(
-                      controller: cashCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Cash Tendered / Amount Received (₱)',
-                        prefixIcon: Icon(Icons.payments_outlined),
-                      ),
-                      onChanged: (val) {
-                        final parsed = double.tryParse(val) ?? 0.0;
-                        setSheetState(() {
-                          cashReceived = parsed;
-                          change = cashReceived >= total ? cashReceived - total : 0.0;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Change Calculation Box
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: change > 0
-                            ? Colors.green.withValues(alpha: 0.12)
-                            : Colors.grey.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Change to Return',
-                            style: GoogleFonts.figtree(
-                              fontWeight: FontWeight.w700,
-                              color: inkCol,
-                            ),
-                          ),
-                          Text(
-                            peso(change),
-                            style: GoogleFonts.figtree(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: change > 0 ? Colors.green[700] : inkCol,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    BrandButton(
-                      label: 'Confirm Cash Receipt',
-                      onPressed: cashReceived >= total
-                          ? () async {
-                              Navigator.pop(ctx);
-                              final staffUid = ref.read(authProvider).profile?.uid;
-                              try {
-                                await ref.read(ordersProvider.notifier).markPaymentPaid(
-                                      order.id,
-                                      handledBy: staffUid,
-                                    );
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Payment recorded! Change: ${peso(change)}'),
-                                      backgroundColor: Colors.green,
-                                    ),
-                                  );
-                                }
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Failed to record payment: $e'),
-                                    ),
-                                  );
-                                }
-                              }
-                            }
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-          },
-        );
-      },
-    ).whenComplete(cashCtrl.dispose);
+      builder: (ctx) => _CashierDrawerSheet(order: order),
+    );
   }
 
   void _showTableManagerSheet(BuildContext context) {
@@ -1355,6 +1142,255 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                     color: col,
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CashierDrawerSheet extends ConsumerStatefulWidget {
+  const _CashierDrawerSheet({required this.order});
+
+  final Order order;
+
+  @override
+  ConsumerState<_CashierDrawerSheet> createState() =>
+      _CashierDrawerSheetState();
+}
+
+class _CashierDrawerSheetState extends ConsumerState<_CashierDrawerSheet> {
+  late final TextEditingController _cashCtrl;
+  late double _cashReceived;
+  double _change = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _cashReceived = widget.order.total;
+    _cashCtrl = TextEditingController(
+      text: widget.order.total.toStringAsFixed(0),
+    );
+  }
+
+  @override
+  void dispose() {
+    _cashCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateCash(double val) {
+    final total = widget.order.total;
+    setState(() {
+      _cashReceived = val;
+      _cashCtrl.text = val.toStringAsFixed(0);
+      _change = _cashReceived >= total ? _cashReceived - total : 0.0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final total = order.total;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.cardDark : AppColors.cardLight;
+    final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
+    final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
+    final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border.all(color: lineCol),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: lineCol,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Cash Register / Payment',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.playfairDisplay(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: inkCol,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              Text(
+                'Customer: ${order.userName.isNotEmpty ? order.userName : 'Customer'} • Method: ${order.payment.label}',
+                style: GoogleFonts.figtree(color: Colors.grey, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: brandCol.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Total Amount Due',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.figtree(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: inkCol,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      peso(total),
+                      style: GoogleFonts.figtree(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        color: brandCol,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    label: const Text('Exact'),
+                    onPressed: () => _updateCash(total),
+                  ),
+                  ActionChip(
+                    label: const Text('₱500'),
+                    onPressed: () => _updateCash(500.0),
+                  ),
+                  ActionChip(
+                    label: const Text('₱1,000'),
+                    onPressed: () => _updateCash(1000.0),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _cashCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Cash Tendered / Amount Received (₱)',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                ),
+                onChanged: (val) {
+                  final parsed = double.tryParse(val) ?? 0.0;
+                  setState(() {
+                    _cashReceived = parsed;
+                    _change =
+                        _cashReceived >= total ? _cashReceived - total : 0.0;
+                  });
+                },
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: _change > 0
+                      ? Colors.green.withValues(alpha: 0.12)
+                      : Colors.grey.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Change to Return',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.figtree(
+                          fontWeight: FontWeight.w700,
+                          color: inkCol,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      peso(_change),
+                      style: GoogleFonts.figtree(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: _change > 0 ? Colors.green[700] : inkCol,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              BrandButton(
+                label: 'Confirm Cash Receipt',
+                onPressed: _cashReceived >= total
+                    ? () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final changeSnapshot = _change;
+                        final staffUid = ref.read(authProvider).profile?.uid;
+                        Navigator.pop(context);
+                        try {
+                          await ref
+                              .read(ordersProvider.notifier)
+                              .markPaymentPaid(
+                                order.id,
+                                handledBy: staffUid,
+                              );
+                          messenger
+                            ..removeCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                duration: const Duration(seconds: 2),
+                                content: Text(
+                                  'Payment recorded! Change: ${peso(changeSnapshot)}',
+                                ),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                        } catch (e) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text('Failed to record payment: $e'),
+                            ),
+                          );
+                        }
+                      }
+                    : null,
               ),
             ],
           ),

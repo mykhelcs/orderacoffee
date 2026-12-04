@@ -470,17 +470,19 @@ class OrderReceiptScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => context.go('/order/${order.id}'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                if (order.type != OrderType.pickup) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () => context.go('/order/${order.id}'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: const Text('Track Live Order'),
                     ),
-                    child: const Text('Track Live Order'),
                   ),
-                ),
+                ],
                 const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,

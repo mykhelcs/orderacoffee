@@ -104,143 +104,12 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   }
 
   void _showRatingBottomSheet(Order order, String userId) {
-    int selectedRating = 5;
-    final commentController = TextEditingController();
-
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final theme = Theme.of(ctx);
-            final isDark = theme.brightness == Brightness.dark;
-            final cardBg = isDark ? AppColors.cardDark : Colors.white;
-            final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
-            final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
-
-            return Container(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                20,
-                24,
-                MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: muteCol.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'How was your order?',
-                    style: GoogleFonts.figtree(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: inkCol,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Rate your CafeGO coffee experience',
-                    style: GoogleFonts.figtree(
-                      fontSize: 14,
-                      color: muteCol,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(5, (index) {
-                      final starValue = index + 1;
-                      return IconButton(
-                        iconSize: 38,
-                        icon: Icon(
-                          starValue <= selectedRating
-                              ? Icons.star_rounded
-                              : Icons.star_outline_rounded,
-                          color: const Color(0xFFD49755),
-                        ),
-                        onPressed: () {
-                          setSheetState(() {
-                            selectedRating = starValue;
-                          });
-                        },
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: commentController,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      hintText: 'Add an optional comment...',
-                      hintStyle:
-                          GoogleFonts.figtree(fontSize: 14, color: muteCol),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(
-                          color: muteCol.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(
-                          color: muteCol.withValues(alpha: 0.3),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  BrandButton(
-                    label: 'Submit Review',
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      try {
-                        await ref.read(ratingRepositoryProvider).submitRating(
-                              orderId: order.id,
-                              userId: userId,
-                              rating: selectedRating.toDouble(),
-                              review: commentController.text.trim().isNotEmpty
-                                  ? commentController.text.trim()
-                                  : null,
-                            );
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Thanks for rating!'),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content: Text('Failed to submit rating: $e')),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    ).whenComplete(commentController.dispose);
+      builder: (ctx) => _OrderRatingSheet(order: order, userId: userId),
+    );
   }
 
   @override
@@ -1729,6 +1598,153 @@ class _PaymentStatusBadge extends StatelessWidget {
           fontSize: 11.5,
           fontWeight: FontWeight.w700,
           color: fgColor,
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderRatingSheet extends ConsumerStatefulWidget {
+  const _OrderRatingSheet({
+    required this.order,
+    required this.userId,
+  });
+
+  final Order order;
+  final String userId;
+
+  @override
+  ConsumerState<_OrderRatingSheet> createState() => _OrderRatingSheetState();
+}
+
+class _OrderRatingSheetState extends ConsumerState<_OrderRatingSheet> {
+  int _selectedRating = 5;
+  final TextEditingController _commentController = TextEditingController();
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.cardDark : Colors.white;
+    final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
+    final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: muteCol.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'How was your order?',
+                style: GoogleFonts.figtree(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: inkCol,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Rate your CafeGO coffee experience',
+                style: GoogleFonts.figtree(
+                  fontSize: 14,
+                  color: muteCol,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: List.generate(5, (index) {
+                  final starValue = index + 1;
+                  return IconButton(
+                    iconSize: 38,
+                    icon: Icon(
+                      starValue <= _selectedRating
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      color: const Color(0xFFD49755),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _selectedRating = starValue;
+                      });
+                    },
+                  );
+                }),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _commentController,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: 'Add an optional comment...',
+                  hintStyle: GoogleFonts.figtree(fontSize: 14, color: muteCol),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(
+                      color: muteCol.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(
+                      color: muteCol.withValues(alpha: 0.3),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              BrandButton(
+                label: 'Submit Review',
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final reviewText = _commentController.text.trim();
+                  final ratingVal = _selectedRating.toDouble();
+                  Navigator.pop(context);
+                  try {
+                    await ref.read(ratingRepositoryProvider).submitRating(
+                          orderId: widget.order.id,
+                          userId: widget.userId,
+                          rating: ratingVal,
+                          review: reviewText.isNotEmpty ? reviewText : null,
+                        );
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Thanks for rating!'),
+                      ),
+                    );
+                  } catch (e) {
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('Failed to submit rating: $e')),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

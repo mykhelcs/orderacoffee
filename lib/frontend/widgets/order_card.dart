@@ -265,7 +265,7 @@ class OrderCard extends StatelessWidget {
                   ),
                 ),
                 if (formattedDate != null) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       formattedDate,
@@ -274,16 +274,23 @@ class OrderCard extends StatelessWidget {
                         fontWeight: FontWeight.w500,
                         color: muteCol,
                       ),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ] else
                   const Spacer(),
-                const SizedBox(width: 8),
-                StatusBadge(
-                  status: order.status,
-                  customLabel: order.customerStatusLabel,
-                  isPendingPayment: isPendingPayment,
+                const SizedBox(width: 6),
+                Flexible(
+                  flex: 0,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: StatusBadge(
+                      status: order.status,
+                      customLabel: order.customerStatusLabel,
+                      isPendingPayment: isPendingPayment,
+                    ),
+                  ),
                 ),
               ],
             ),

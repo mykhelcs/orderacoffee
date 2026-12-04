@@ -76,16 +76,20 @@ class AdminSalesChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Hourly Revenue & Demand',
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: inkCol,
+              Expanded(
+                child: Text(
+                  'Hourly Revenue & Demand',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.playfairDisplay(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: inkCol,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -261,16 +265,20 @@ class AdminCategoryDistributionChart extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        cat,
-                        style: GoogleFonts.figtree(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: inkCol,
+                      Expanded(
+                        child: Text(
+                          cat,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.figtree(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: inkCol,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         '${peso(amount)} (${(pct * 100).toStringAsFixed(0)}%)',
                         style: GoogleFonts.figtree(

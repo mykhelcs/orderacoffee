@@ -79,6 +79,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     final imgCtrl = TextEditingController(text: existing?.imageUrl ?? '');
     String selectedCat = existing?.category ?? 'Hot Coffee';
+    bool isUploadingPhoto = false;
 
     const categories = [
       'Hot Coffee',
@@ -187,39 +188,63 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               OutlinedButton.icon(
-                                icon: const Icon(Icons.upload_file_rounded, size: 18),
-                                label: Text(imgCtrl.text.isNotEmpty ? 'Change Photo' : 'Upload Picture'),
+                                icon: isUploadingPhoto
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.upload_file_rounded, size: 18),
+                                label: Text(
+                                  isUploadingPhoto
+                                      ? 'Uploading...'
+                                      : (imgCtrl.text.isNotEmpty
+                                          ? 'Change Photo'
+                                          : 'Upload Picture'),
+                                ),
                                 style: OutlinedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 ),
-                                onPressed: () async {
-                                  final picker = ImagePicker();
-                                  final xfile = await picker.pickImage(
-                                    source: ImageSource.gallery,
-                                    maxWidth: 800,
-                                    maxHeight: 800,
-                                    imageQuality: 85,
-                                  );
-                                  if (xfile != null) {
-                                    final bytes = await xfile.readAsBytes();
-                                    final id = existing?.id ?? 'item_${DateTime.now().millisecondsSinceEpoch}';
-                                    try {
-                                      final url = await ref.read(menuRepositoryProvider).uploadPhoto(id, bytes);
-                                      if (ctx.mounted) {
-                                        setDialogState(() {
-                                          imgCtrl.text = url;
-                                        });
-                                      }
-                                    } catch (e) {
-                                      if (mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text('$e')),
-                                        );
-                                      }
-                                    }
-                                  }
-                                },
+                                onPressed: isUploadingPhoto
+                                    ? null
+                                    : () async {
+                                        setDialogState(() => isUploadingPhoto = true);
+                                        try {
+                                          final picker = ImagePicker();
+                                          final xfile = await picker.pickImage(
+                                            source: ImageSource.gallery,
+                                            maxWidth: 800,
+                                            maxHeight: 800,
+                                            imageQuality: 85,
+                                          );
+                                          if (xfile != null) {
+                                            final bytes = await xfile.readAsBytes();
+                                            final id = existing?.id ??
+                                                'item_${DateTime.now().millisecondsSinceEpoch}';
+                                            final url = await ref
+                                                .read(menuRepositoryProvider)
+                                                .uploadPhoto(id, bytes);
+                                            if (ctx.mounted) {
+                                              setDialogState(() {
+                                                imgCtrl.text = url;
+                                              });
+                                            }
+                                          }
+                                        } catch (e) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(content: Text('$e')),
+                                            );
+                                          }
+                                        } finally {
+                                          if (ctx.mounted) {
+                                            setDialogState(() => isUploadingPhoto = false);
+                                          }
+                                        }
+                                      },
                               ),
                               if (imgCtrl.text.isNotEmpty)
                                 TextButton(

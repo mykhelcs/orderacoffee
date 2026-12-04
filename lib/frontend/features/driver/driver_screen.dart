@@ -148,7 +148,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
           children: [
             // ── Top Bar ──
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: cardBg,
                 border: Border(bottom: BorderSide(color: lineCol)),
@@ -157,34 +157,59 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                 children: [
                   const AppLogo(fontSize: 16),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: brandCol.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: brandCol.withValues(alpha: 0.5)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.two_wheeler_rounded, size: 12, color: Color(0xFFD4A373)),
-                        const SizedBox(width: 4),
-                        Text(
-                          'DRIVER WORKSPACE',
-                          style: GoogleFonts.figtree(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                            color: brandCol,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: brandCol.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: brandCol.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.two_wheeler_rounded,
+                                size: 12,
+                                color: Color(0xFFD4A373),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'DRIVER WORKSPACE',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                  color: brandCol,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 4),
                   NotificationBellButton(iconColor: muteCol),
                   IconButton(
                     tooltip: 'Sign Out',
+                    padding: const EdgeInsets.all(6),
+                    constraints: const BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 34,
+                    ),
                     icon: Icon(Icons.logout_rounded, size: 20, color: muteCol),
                     onPressed: () async {
                       await ref.read(authProvider.notifier).signOut();

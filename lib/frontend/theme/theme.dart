@@ -152,6 +152,10 @@ ThemeData _buildTheme(ColorScheme scheme) {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       ),
     ),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      insetPadding: EdgeInsets.fromLTRB(16, 0, 16, 84),
+    ),
     bottomNavigationBarTheme: BottomNavigationBarThemeData(
       backgroundColor: scheme.brightness == Brightness.light
           ? AppColors.cardLight

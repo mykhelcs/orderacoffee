@@ -278,16 +278,20 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  '${item.qty}x ${item.name}',
-                                  style: GoogleFonts.figtree(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                    color: inkCol,
+                                Expanded(
+                                  child: Text(
+                                    '${item.qty}x ${item.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.figtree(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                      color: inkCol,
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 Text(
                                   peso(item.total),
                                   style: GoogleFonts.figtree(
@@ -380,12 +384,16 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                           ),
                           const SizedBox(height: 8),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Payment: ${_currentOrder.payment.label}',
-                                style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
+                              Expanded(
+                                child: Text(
+                                  'Payment: ${_currentOrder.payment.label}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
+                                ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
@@ -604,16 +612,20 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2.5),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: GoogleFonts.figtree(
-              fontSize: fontSize,
-              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-              color: labelCol,
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.figtree(
+                fontSize: fontSize,
+                fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+                color: labelCol,
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             value,
             style: GoogleFonts.figtree(
