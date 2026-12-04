@@ -708,10 +708,12 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     bool byDriver = false,
   }) async {
     Order? existing;
-    if (next == OrderStatus.completed && _ref != null) {
-      try {
-        existing = await _repo.getOrder(orderId);
-      } catch (_) {}
+    try {
+      existing = await _repo.getOrder(orderId);
+    } catch (_) {}
+
+    if (existing != null && existing.status == next) {
+      return;
     }
 
     await _repo.advanceStatus(orderId, next, byDriver: byDriver);

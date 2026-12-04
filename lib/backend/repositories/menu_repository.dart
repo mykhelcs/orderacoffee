@@ -366,49 +366,75 @@ class MenuRepository {
     final col = _menuCol;
     if (fs != null && col != null) {
       final altCol = fs.collection('menu_items');
-      await fs.runTransaction((tx) async {
-        final updates = <String, int>{};
-        final altExists = <String, bool>{};
+      try {
+        // Return validation failure message instead of throwing inside the JS-bridged
+        // transaction callback, preventing Web "Dart exception thrown from converted Future".
+        final validationError = await fs.runTransaction<String?>((tx) async {
+          final updates = <String, int>{};
+          final altExists = <String, bool>{};
 
-        for (final entry in qtyByItem.entries) {
-          final snap = await tx.get(col.doc(entry.key));
-          if (!snap.exists) continue;
-          final data = snap.data() ?? {};
-          final currentStock = (data['stock'] as num?)?.toInt() ?? 0;
-          final isAvailable = data['isAvailable'] as bool? ?? true;
-          final isHidden = data['isHidden'] as bool? ?? false;
+          for (final entry in qtyByItem.entries) {
+            final snap = await tx.get(col.doc(entry.key));
+            if (!snap.exists) continue;
+            final data = snap.data() ?? {};
+            final rawStock = data['stock'];
+            // Match MenuItem.fromMap default (50) for legacy documents omitting 'stock'.
+            final currentStock =
+                rawStock == null ? 50 : (rawStock as num).toInt();
+            final isAvailable = data['isAvailable'] as bool? ?? true;
+            final isHidden = data['isHidden'] as bool? ?? false;
 
-          if (decrement) {
-            if (isHidden || !isAvailable || currentStock <= 0) {
-              throw ValidationFailure('${entry.value.name} is sold out.');
+            if (decrement) {
+              if (isHidden || !isAvailable || currentStock <= 0) {
+                return '${entry.value.name} is sold out.';
+              }
+              if (currentStock < entry.value.qty) {
+                return 'Only $currentStock ${entry.value.name} left in stock.';
+              }
+              updates[entry.key] = currentStock - entry.value.qty;
+            } else {
+              updates[entry.key] = currentStock + entry.value.qty;
             }
-            if (currentStock < entry.value.qty) {
-              throw ValidationFailure(
-                'Only $currentStock ${entry.value.name} left in stock.',
-              );
-            }
-            updates[entry.key] = currentStock - entry.value.qty;
-          } else {
-            updates[entry.key] = currentStock + entry.value.qty;
+
+            final altSnap = await tx.get(altCol.doc(entry.key));
+            altExists[entry.key] = altSnap.exists;
           }
 
-          final altSnap = await tx.get(altCol.doc(entry.key));
-          altExists[entry.key] = altSnap.exists;
-        }
-
-        for (final entry in updates.entries) {
-          final nextStock = entry.value < 0 ? 0 : entry.value;
-          final patch = <String, dynamic>{
-            'stock': nextStock,
-            'isAvailable': nextStock > 0,
-            'updatedAt': FieldValue.serverTimestamp(),
-          };
-          tx.update(col.doc(entry.key), patch);
-          if (altExists[entry.key] == true) {
-            tx.update(altCol.doc(entry.key), patch);
+          for (final entry in updates.entries) {
+            final nextStock = entry.value < 0 ? 0 : entry.value;
+            final patch = <String, dynamic>{
+              'stock': nextStock,
+              'isAvailable': nextStock > 0,
+              'updatedAt': FieldValue.serverTimestamp(),
+            };
+            tx.update(col.doc(entry.key), patch);
+            if (altExists[entry.key] == true) {
+              tx.update(altCol.doc(entry.key), patch);
+            }
           }
+          return null;
+        });
+
+        if (validationError != null) {
+          throw ValidationFailure(validationError);
         }
-      });
+      } on AppException {
+        rethrow;
+      } catch (e) {
+        final unwrapped = unwrapBoxedError(e);
+        if (unwrapped is AppException) throw unwrapped;
+        if (unwrapped is FirebaseException) {
+          if (unwrapped.code == 'permission-denied') {
+            throw PermissionFailure(
+              'Database permission denied while updating stock: ${unwrapped.message ?? unwrapped.code}',
+            );
+          }
+          throw ValidationFailure(
+            'Failed while updating stock: ${unwrapped.message ?? unwrapped.code}',
+          );
+        }
+        throw ValidationFailure(formatErrorMessage(unwrapped));
+      }
     }
 
     var cacheChanged = false;

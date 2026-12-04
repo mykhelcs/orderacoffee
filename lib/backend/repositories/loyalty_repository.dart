@@ -59,26 +59,50 @@ class LoyaltyRepository {
   Future<String> redeemStamps(String uid) async {
     final userRef = _usersCol.doc(uid);
 
-    return firestore.runTransaction<String>((transaction) async {
-      final snapshot = await transaction.get(userRef);
-      if (!snapshot.exists) {
-        throw const NotFoundFailure('User profile not found');
+    try {
+      final outcome =
+          await firestore.runTransaction<({String? code, AppException? error})>(
+        (transaction) async {
+          final snapshot = await transaction.get(userRef);
+          if (!snapshot.exists) {
+            return (
+              code: null,
+              error: const NotFoundFailure('User profile not found'),
+            );
+          }
+
+          final currentStamps =
+              (snapshot.data()?['stamps'] as num?)?.toInt() ?? 0;
+          if (currentStamps < 8) {
+            return (
+              code: null,
+              error: ValidationFailure(
+                'Insufficient stamps for reward. Current: $currentStamps, required: 8',
+              ),
+            );
+          }
+
+          transaction.update(userRef, {
+            'stamps': currentStamps - 8,
+          });
+
+          final rewardCode =
+              'REWARD-${_uuid.v4().substring(0, 8).toUpperCase()}';
+          return (code: rewardCode, error: null);
+        },
+      );
+
+      if (outcome.error != null) {
+        throw outcome.error!;
       }
-
-      final currentStamps = (snapshot.data()?['stamps'] as num?)?.toInt() ?? 0;
-      if (currentStamps < 8) {
-        throw ValidationFailure(
-          'Insufficient stamps for reward. Current: $currentStamps, required: 8',
-        );
-      }
-
-      transaction.update(userRef, {
-        'stamps': currentStamps - 8,
-      });
-
-      final rewardCode = 'REWARD-${_uuid.v4().substring(0, 8).toUpperCase()}';
-      return rewardCode;
-    });
+      return outcome.code!;
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      final unwrapped = unwrapBoxedError(e);
+      if (unwrapped is AppException) throw unwrapped;
+      throw ValidationFailure(formatErrorMessage(unwrapped));
+    }
   }
 
   /// L3: Watch user's stamp count (live stream)

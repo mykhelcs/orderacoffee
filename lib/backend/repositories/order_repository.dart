@@ -116,7 +116,7 @@ class OrderRepository {
     }
 
     _notifyFallback();
-    if (localChanged && _firestore == null) {
+    if (localChanged && _ordersCol == null) {
       unawaited(_saveFallbackOrdersToPrefs());
     }
 
@@ -343,21 +343,24 @@ class OrderRepository {
   }
 
   Never _rethrowFirestoreError(Object error, String action) {
-    if (error is AppException) throw error;
-    if (error is FirebaseException) {
-      if (error.code == 'permission-denied') {
+    final unwrapped = unwrapBoxedError(error);
+    if (unwrapped is AppException) throw unwrapped;
+    if (unwrapped is FirebaseException) {
+      if (unwrapped.code == 'permission-denied') {
         throw PermissionFailure(
-          'Database permission denied while $action: ${error.message ?? error.code}',
+          'Database permission denied while $action: ${unwrapped.message ?? unwrapped.code}',
         );
       }
-      if (error.code == 'not-found') {
+      if (unwrapped.code == 'not-found') {
         throw NotFoundFailure('Order not found while $action');
       }
       throw ValidationFailure(
-        'Failed while $action: ${error.message ?? error.code}',
+        'Failed while $action: ${unwrapped.message ?? unwrapped.code}',
       );
     }
-    throw ValidationFailure('Failed while $action: $error');
+    throw ValidationFailure(
+      'Failed while $action: ${formatErrorMessage(unwrapped)}',
+    );
   }
 
   /// O1: Place order with automatic local fallback
@@ -455,9 +458,7 @@ class OrderRepository {
     _fallbackOrders[fallbackId] = localOrder;
     _unsyncedOrderIds.add(fallbackId);
     _notifyFallback();
-    if (_firestore == null) {
-      unawaited(_saveFallbackOrdersToPrefs());
-    }
+    unawaited(_saveFallbackOrdersToPrefs());
 
     return fallbackId;
   }
@@ -572,11 +573,13 @@ class OrderRepository {
         receiptEmailStatus: receiptEmailStatus,
         updatedAt: DateTime.now(),
       );
-      _unsyncedOrderIds.add(id);
-      _notifyFallback();
-      if (_firestore == null) {
+      if (_ordersCol == null) {
+        _unsyncedOrderIds.add(id);
         unawaited(_saveFallbackOrdersToPrefs());
+      } else {
+        _unsyncedOrderIds.remove(id);
       }
+      _notifyFallback();
     }
 
     final col = _ordersCol;
@@ -621,9 +624,11 @@ class OrderRepository {
         updatedAt: DateTime.now(),
       );
       _notifyFallback();
-      if (_firestore == null) {
+      if (col == null) {
         _unsyncedOrderIds.add(id);
         unawaited(_saveFallbackOrdersToPrefs());
+      } else {
+        _unsyncedOrderIds.remove(id);
       }
     }
   }
@@ -1385,7 +1390,7 @@ class OrderRepository {
       _fallbackOrders.remove(id);
       _unsyncedOrderIds.remove(id);
       _notifyFallback();
-      if (_firestore == null) {
+      if (_ordersCol == null) {
         unawaited(_saveFallbackOrdersToPrefs());
       }
     }
@@ -1565,23 +1570,125 @@ class OrderRepository {
   }) async {
     await _ensureFallbackLoaded();
     final local = _fallbackOrders[id];
+    final col = _ordersCol;
     bool awardedStamp = false;
     String orderUserId = '';
+    OrderType effectiveType = local?.type ?? OrderType.pickup;
+
+    if (col != null) {
+      final docRef = col.doc(id);
+      try {
+        final doc = await docRef.get();
+        if (!doc.exists) {
+          if (local == null) {
+            throw NotFoundFailure('Order not found: $id');
+          }
+        } else {
+          final data = doc.data() ?? {};
+          final currentStatus = OrderStatus.fromString(
+            (data['status'] as String?) ?? 'received',
+          );
+          if (currentStatus == next) {
+            if (local != null && local.status != next) {
+              _fallbackOrders[id] = local.copyWith(
+                status: next,
+                updatedAt: DateTime.now(),
+              );
+              _unsyncedOrderIds.remove(id);
+              _notifyFallback();
+            }
+            return;
+          }
+
+          effectiveType = OrderType.fromString(
+            (data['type'] as String?) ?? 'pickup',
+          );
+          final currentPayment = PaymentMethod.fromString(
+            (data['payment'] as String?) ?? 'counter',
+          );
+          final currentPaymentStatus = PaymentStatus.fromString(
+            (data['paymentStatus'] as String?) ?? 'unpaid',
+          );
+
+          if (!isTransitionValid(currentStatus, next, effectiveType)) {
+            throw OrderStateFailure(
+              'Invalid transition from "${currentStatus.value}" to "${next.value}"',
+            );
+          }
+
+          final requiresPrepay = !(effectiveType == OrderType.delivery &&
+              currentPayment == PaymentMethod.cash);
+          if (currentStatus == OrderStatus.received &&
+              next == OrderStatus.preparing &&
+              requiresPrepay &&
+              currentPaymentStatus != PaymentStatus.paid) {
+            throw const OrderStateFailure(
+              'Cannot start preparing an unpaid order. Please confirm payment first.',
+            );
+          }
+
+          final previouslyEarned = data['stampEarned'] as bool? ?? false;
+          if (next == OrderStatus.completed && !byDriver && !previouslyEarned) {
+            awardedStamp = true;
+            orderUserId = (data['userId'] as String?) ?? local?.userId ?? '';
+          }
+
+          final shouldMarkCodPaidByDriver = byDriver &&
+              next == OrderStatus.completed &&
+              currentPayment == PaymentMethod.cash &&
+              currentPaymentStatus != PaymentStatus.paid;
+          final existingDriverId = (data['driverId'] as String? ?? '').trim();
+          final shouldOpenPool = next == OrderStatus.ready &&
+              effectiveType == OrderType.delivery &&
+              existingDriverId.isEmpty;
+
+          await docRef.update({
+            'status': next.value,
+            'deliveryPoolOpen': shouldOpenPool,
+            if (next == OrderStatus.outForDelivery)
+              'driverStatus': 'out_for_delivery',
+            if (next == OrderStatus.completed) ...{
+              if (byDriver) ...{
+                'driverStatus': 'delivered',
+                if (shouldMarkCodPaidByDriver) ...{
+                  'paymentStatus': PaymentStatus.paid.value,
+                  'paidAt': FieldValue.serverTimestamp(),
+                },
+              } else ...{
+                'paymentStatus': PaymentStatus.paid.value,
+                if (currentPaymentStatus != PaymentStatus.paid)
+                  'paidAt': FieldValue.serverTimestamp(),
+                if (effectiveType == OrderType.delivery &&
+                    existingDriverId.isNotEmpty)
+                  'driverStatus': 'delivered',
+                'stampEarned': true,
+                'tableReleased': true,
+              },
+            },
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (e) {
+        _rethrowFirestoreError(e, 'advancing order status');
+      }
+    }
 
     if (local != null) {
-      if (!isTransitionValid(local.status, next, local.type)) {
-        throw OrderStateFailure(
-          'Invalid transition from "${local.status.value}" to "${next.value}"',
-        );
-      }
-
-      if (local.status == OrderStatus.received &&
-          next == OrderStatus.preparing &&
-          local.requiresPrepayment &&
-          local.paymentStatus != PaymentStatus.paid) {
-        throw const OrderStateFailure(
-          'Cannot start preparing an unpaid order. Please confirm payment first.',
-        );
+      if (col == null) {
+        if (local.status == next) return;
+        if (!isTransitionValid(local.status, next, local.type)) {
+          throw OrderStateFailure(
+            'Invalid transition from "${local.status.value}" to "${next.value}"',
+          );
+        }
+        if (local.status == OrderStatus.received &&
+            next == OrderStatus.preparing &&
+            local.requiresPrepayment &&
+            local.paymentStatus != PaymentStatus.paid) {
+          throw const OrderStateFailure(
+            'Cannot start preparing an unpaid order. Please confirm payment first.',
+          );
+        }
       }
 
       double? nextRiderLat = local.riderLat;
@@ -1607,7 +1714,7 @@ class OrderRepository {
         }
       }
 
-      if (next == OrderStatus.completed && !byDriver && !local.stampEarned) {
+      if (col == null && next == OrderStatus.completed && !byDriver && !local.stampEarned) {
         awardedStamp = true;
         orderUserId = local.userId;
       }
@@ -1640,100 +1747,13 @@ class OrderRepository {
       if (next == OrderStatus.completed && !byDriver) {
         _releasedOrderIds.add(id);
       }
-      _unsyncedOrderIds.add(id);
-      _notifyFallback();
-      if (_firestore == null) {
+      if (col == null) {
+        _unsyncedOrderIds.add(id);
         unawaited(_saveFallbackOrdersToPrefs());
+      } else {
+        _unsyncedOrderIds.remove(id);
       }
-    }
-
-    final col = _ordersCol;
-    if (col != null) {
-      final docRef = col.doc(id);
-      try {
-        final doc = await docRef.get();
-        if (!doc.exists) {
-          if (local == null) {
-            throw NotFoundFailure('Order not found: $id');
-          }
-        } else {
-          final data = doc.data() ?? {};
-          final currentStatus = OrderStatus.fromString(
-            (data['status'] as String?) ?? 'received',
-          );
-          final orderType = OrderType.fromString(
-            (data['type'] as String?) ?? 'pickup',
-          );
-          final currentPayment = PaymentMethod.fromString(
-            (data['payment'] as String?) ?? 'counter',
-          );
-          final currentPaymentStatus = PaymentStatus.fromString(
-            (data['paymentStatus'] as String?) ?? 'unpaid',
-          );
-
-          if (local == null) {
-            if (!isTransitionValid(currentStatus, next, orderType)) {
-              throw OrderStateFailure(
-                'Invalid transition from "${currentStatus.value}" to "${next.value}"',
-              );
-            }
-
-            final requiresPrepay = !(orderType == OrderType.delivery &&
-                currentPayment == PaymentMethod.cash);
-            if (currentStatus == OrderStatus.received &&
-                next == OrderStatus.preparing &&
-                requiresPrepay &&
-                currentPaymentStatus != PaymentStatus.paid) {
-              throw const OrderStateFailure(
-                'Cannot start preparing an unpaid order. Please confirm payment first.',
-              );
-            }
-          }
-
-          final previouslyEarned = data['stampEarned'] as bool? ?? false;
-          if (next == OrderStatus.completed && !byDriver && !previouslyEarned) {
-            awardedStamp = true;
-            orderUserId = (data['userId'] as String?) ?? orderUserId;
-          }
-
-          final shouldMarkCodPaidByDriver = byDriver &&
-              next == OrderStatus.completed &&
-              currentPayment == PaymentMethod.cash &&
-              currentPaymentStatus != PaymentStatus.paid;
-          final existingDriverId = (data['driverId'] as String? ?? '').trim();
-          final shouldOpenPool = next == OrderStatus.ready &&
-              orderType == OrderType.delivery &&
-              existingDriverId.isEmpty;
-
-          await docRef.update({
-            'status': next.value,
-            'deliveryPoolOpen': shouldOpenPool,
-            if (next == OrderStatus.outForDelivery)
-              'driverStatus': 'out_for_delivery',
-            if (next == OrderStatus.completed) ...{
-              if (byDriver) ...{
-                'driverStatus': 'delivered',
-                if (shouldMarkCodPaidByDriver) ...{
-                  'paymentStatus': PaymentStatus.paid.value,
-                  'paidAt': FieldValue.serverTimestamp(),
-                },
-              } else ...{
-                'paymentStatus': PaymentStatus.paid.value,
-                if (currentPaymentStatus != PaymentStatus.paid)
-                  'paidAt': FieldValue.serverTimestamp(),
-                if (orderType == OrderType.delivery &&
-                    existingDriverId.isNotEmpty)
-                  'driverStatus': 'delivered',
-                'stampEarned': true,
-                'tableReleased': true,
-              },
-            },
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-        }
-      } catch (e) {
-        _rethrowFirestoreError(e, 'advancing order status');
-      }
+      _notifyFallback();
     }
 
     if (awardedStamp && !byDriver && orderUserId.isNotEmpty) {
@@ -1761,7 +1781,7 @@ class OrderRepository {
         );
         _unsyncedOrderIds.add(orderId);
         _notifyFallback();
-        if (_firestore == null) {
+        if (_ordersCol == null) {
           unawaited(_saveFallbackOrdersToPrefs());
         }
         claimed = true;
@@ -1984,48 +2004,22 @@ class OrderRepository {
   }) async {
     await _ensureFallbackLoaded();
     final local = _fallbackOrders[orderId];
-    if (local != null) {
-      if (local.driverId != null &&
-          local.driverId!.isNotEmpty &&
-          local.driverId != driverId) {
-        throw const OrderStateFailure(
-          'Order is already assigned to another driver.',
-        );
-      }
-      final shouldMoveOutForDelivery = local.status == OrderStatus.ready;
-      _fallbackOrders[orderId] = local.copyWith(
-        driverId: driverId,
-        driverName: driverName,
-        driverPhone: driverPhone,
-        status:
-            shouldMoveOutForDelivery ? OrderStatus.outForDelivery : local.status,
-        driverStatus:
-            shouldMoveOutForDelivery ? 'out_for_delivery' : 'assigned',
-        updatedAt: DateTime.now(),
-      );
-      _unsyncedOrderIds.add(orderId);
-      _notifyFallback();
-      if (_firestore == null) {
-        unawaited(_saveFallbackOrdersToPrefs());
-      }
-    }
-
     final fs = firestore;
     final col = _ordersCol;
     if (fs != null && col != null) {
       try {
-        await fs.runTransaction((transaction) async {
+        final txError = await fs.runTransaction<AppException?>((transaction) async {
           final docRef = col.doc(orderId);
           final snapshot = await transaction.get(docRef);
           if (!snapshot.exists) {
-            throw NotFoundFailure('Order not found: $orderId');
+            return NotFoundFailure('Order not found: $orderId');
           }
           final data = snapshot.data() ?? {};
           final existingDriverId = data['driverId'] as String?;
           if (existingDriverId != null &&
               existingDriverId.isNotEmpty &&
               existingDriverId != driverId) {
-            throw const OrderStateFailure(
+            return const OrderStateFailure(
               'Order is already assigned to another driver.',
             );
           }
@@ -2046,11 +2040,44 @@ class OrderRepository {
                 shouldMoveOutForDelivery ? 'out_for_delivery' : 'assigned',
             'updatedAt': FieldValue.serverTimestamp(),
           });
+          return null;
         });
+        if (txError != null) {
+          throw txError;
+        }
       } catch (e) {
         debugPrint('[Driver Sync] Failed to update Firestore with assigned driver: $e');
         _rethrowFirestoreError(e, 'assigning driver');
       }
+    }
+
+    if (local != null) {
+      if (col == null &&
+          local.driverId != null &&
+          local.driverId!.isNotEmpty &&
+          local.driverId != driverId) {
+        throw const OrderStateFailure(
+          'Order is already assigned to another driver.',
+        );
+      }
+      final shouldMoveOutForDelivery = local.status == OrderStatus.ready;
+      _fallbackOrders[orderId] = local.copyWith(
+        driverId: driverId,
+        driverName: driverName,
+        driverPhone: driverPhone,
+        status:
+            shouldMoveOutForDelivery ? OrderStatus.outForDelivery : local.status,
+        driverStatus:
+            shouldMoveOutForDelivery ? 'out_for_delivery' : 'assigned',
+        updatedAt: DateTime.now(),
+      );
+      if (col == null) {
+        _unsyncedOrderIds.add(orderId);
+        unawaited(_saveFallbackOrdersToPrefs());
+      } else {
+        _unsyncedOrderIds.remove(orderId);
+      }
+      _notifyFallback();
     }
   }
 
@@ -2059,19 +2086,6 @@ class OrderRepository {
     await _ensureFallbackLoaded();
     final now = DateTime.now();
     final local = _fallbackOrders[orderId];
-    if (local != null) {
-      _fallbackOrders[orderId] = local.copyWith(
-        paymentStatus: PaymentStatus.paid,
-        paidAt: local.paidAt ?? now,
-        updatedAt: now,
-      );
-      _unsyncedOrderIds.add(orderId);
-      _notifyFallback();
-      if (_firestore == null) {
-        unawaited(_saveFallbackOrdersToPrefs());
-      }
-    }
-
     final col = _ordersCol;
     if (col != null) {
       try {
@@ -2086,6 +2100,21 @@ class OrderRepository {
         debugPrint('[Cashier] Failed to update Firestore with paid payment: $e');
         _rethrowFirestoreError(e, 'marking payment paid');
       }
+    }
+
+    if (local != null) {
+      _fallbackOrders[orderId] = local.copyWith(
+        paymentStatus: PaymentStatus.paid,
+        paidAt: local.paidAt ?? now,
+        updatedAt: now,
+      );
+      if (col == null) {
+        _unsyncedOrderIds.add(orderId);
+        unawaited(_saveFallbackOrdersToPrefs());
+      } else {
+        _unsyncedOrderIds.remove(orderId);
+      }
+      _notifyFallback();
     }
   }
 }

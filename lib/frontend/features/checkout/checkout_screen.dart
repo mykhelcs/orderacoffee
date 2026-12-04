@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:orderacoffee/frontend/theme/theme.dart';
+import 'package:orderacoffee/core/errors/failures.dart';
 import 'package:orderacoffee/core/philippine_phone_input_formatter.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/backend/models/order.dart';
@@ -776,10 +777,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         await ref.read(authProvider.notifier).refundRedeemedStamps();
       }
       if (mounted) {
-        final message = e.toString().contains('permission-denied') ||
-                e.toString().contains('PERMISSION_DENIED')
-            ? 'Firestore permission denied. Update Firebase Security Rules for orders.'
-            : 'Failed to place order: $e';
+        final formatted = formatErrorMessage(e);
+        final message = formatted.startsWith('Firestore permission denied')
+            ? formatted
+            : 'Failed to place order: $formatted';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(message),

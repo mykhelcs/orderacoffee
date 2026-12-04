@@ -39,6 +39,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
 
   String _selectedFilter = 'All';
   Timer? _prepTicker;
+  final Set<String> _advancingOrderIds = {};
 
   @override
   void initState() {
@@ -102,13 +103,21 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
     String orderId,
     OrderStatus next,
   ) async {
+    if (_advancingOrderIds.contains(orderId)) return;
+    setState(() => _advancingOrderIds.add(orderId));
     try {
       await ref.read(ordersProvider.notifier).advanceStatus(orderId, next);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update order status: $e')),
-        );
+        ScaffoldMessenger.of(context)
+          ..removeCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Failed to update order status: $e')),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _advancingOrderIds.remove(orderId));
       }
     }
   }
@@ -774,7 +783,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                 order.payment == PaymentMethod.cash &&
                                 isUnpaid;
 
+                        final isAdvancing = _advancingOrderIds.contains(order.id);
                         return Container(
+                          key: ValueKey('kds_order_${order.id}'),
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -1120,6 +1131,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                   if (order.status == OrderStatus.received) {
                                     primaryAction = BrandButton(
                                       label: 'Start Preparing',
+                                      isLoading: isAdvancing,
                                       onPressed: needsPrepayBeforePrep
                                           ? () {
                                               ScaffoldMessenger.of(context)
@@ -1145,6 +1157,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                   } else if (order.status == OrderStatus.preparing) {
                                     primaryAction = BrandButton(
                                       label: 'Mark as Ready',
+                                      isLoading: isAdvancing,
                                       onPressed: () => _advanceOrderStatus(
                                         context,
                                         order.id,
@@ -1155,6 +1168,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                       order.type != OrderType.delivery) {
                                     primaryAction = BrandButton(
                                       label: 'Mark as Handed Off',
+                                      isLoading: isAdvancing,
                                       onPressed: () => _advanceOrderStatus(
                                         context,
                                         order.id,

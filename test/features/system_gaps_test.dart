@@ -26,6 +26,8 @@ import 'package:orderacoffee/core/errors/failures.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
+import 'package:orderacoffee/frontend/features/staff/staff_screen.dart';
+import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/main_shell.dart';
 
 class _FakeAuthNotifier extends StateNotifier<AuthState>
@@ -296,5 +298,133 @@ void main() {
       expect(postedPayload?['type'], NotificationEventType.orderReady);
       expect(postedPayload?.containsKey('cardNumber'), isFalse);
     });
+
+    test('MenuRepository.adjustStockForItems defaults missing legacy stock field to 50 and decrements cleanly', () async {
+      final fakeFs = FakeFirebaseFirestore();
+      await fakeFs.collection('menu').doc('caffe-americano').set({
+        'name': 'Americano',
+        'category': 'Hot Coffee',
+        'basePrice': 120.0,
+        'isAvailable': true,
+        'isHidden': false,
+      });
+
+      final menuRepo = MenuRepository(firestore: fakeFs);
+      await menuRepo.adjustStockForItems(
+        const [(itemId: 'caffe-americano', name: 'Americano', qty: 1)],
+        decrement: true,
+      );
+
+      final updated =
+          await fakeFs.collection('menu').doc('caffe-americano').get();
+      expect(updated.data()?['stock'], 49);
+      expect(updated.data()?['isAvailable'], isTrue);
+    });
+
+    test('OrderRepository.advanceStatus handles idempotent preparing -> preparing safely without throwing', () async {
+      final fakeFs = FakeFirebaseFirestore();
+      final repo = OrderRepository(firestore: fakeFs);
+      final orderId = await repo.placeOrder(const OrderDraft(
+        userId: 'cust_kds_1',
+        userName: 'Jayshan Godornes',
+        items: [OrderItem(itemId: 'mocha', name: 'Mocha', qty: 1, unitPrice: 150)],
+        type: OrderType.delivery,
+        address: 'Cebu City',
+        payment: PaymentMethod.stripe,
+        paymentStatus: PaymentStatus.paid,
+      ));
+
+      await repo.advanceStatus(orderId, OrderStatus.preparing);
+      await repo.advanceStatus(orderId, OrderStatus.preparing);
+
+      final saved = await repo.getOrder(orderId);
+      expect(saved.status, OrderStatus.preparing);
+    });
+
+    testWidgets('StaffScreen locks Start Preparing while transition is in flight to block double-taps', (tester) async {
+      final firstCallStarted = Completer<void>();
+      final releaseAdvance = Completer<void>();
+      int advanceCalls = 0;
+
+      final fakeRepo = _DelayedAdvanceOrderRepository(
+        onAdvance: () async {
+          advanceCalls++;
+          if (!firstCallStarted.isCompleted) firstCallStarted.complete();
+          await releaseAdvance.future;
+        },
+      );
+
+      final orders = [
+        Order(
+          id: 'ord_lock_1',
+          userId: 'cust_1',
+          userName: 'Jiar Baldevieso',
+          items: const [
+            OrderItem(itemId: 'croissant', name: 'Croissant', qty: 1, unitPrice: 95),
+          ],
+          total: 95,
+          type: OrderType.dineIn,
+          tableNo: 'Table 2',
+          payment: PaymentMethod.stripe,
+          paymentStatus: PaymentStatus.paid,
+          status: OrderStatus.received,
+          createdAt: DateTime.now(),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(fakeRepo),
+            liveQueueStreamProvider.overrideWith((_) => Stream.value(orders)),
+            cancelledOrdersStreamProvider.overrideWith((_) => Stream.value(const [])),
+          ],
+          child: const MaterialApp(home: StaffScreen()),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Start Preparing'));
+      await tester.pump();
+      await firstCallStarted.future;
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      // Second tap while request is still in flight must be ignored
+      await tester.tap(find.byType(BrandButton));
+      await tester.pump();
+
+      expect(advanceCalls, 1);
+      releaseAdvance.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    });
   });
+}
+
+class _DelayedAdvanceOrderRepository extends OrderRepository {
+  _DelayedAdvanceOrderRepository({required this.onAdvance});
+
+  final Future<void> Function() onAdvance;
+
+  @override
+  Future<void> advanceStatus(
+    String id,
+    OrderStatus next, {
+    bool byDriver = false,
+  }) async {
+    await onAdvance();
+  }
+
+  @override
+  Future<Order> getOrder(String id) async => const Order(
+        id: 'ord_lock_1',
+        userId: 'cust_1',
+        userName: 'Jiar Baldevieso',
+        items: [],
+        total: 95,
+        type: OrderType.dineIn,
+        payment: PaymentMethod.stripe,
+        paymentStatus: PaymentStatus.paid,
+        status: OrderStatus.received,
+      );
 }
