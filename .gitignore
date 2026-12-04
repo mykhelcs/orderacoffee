@@ -54,3 +54,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Android release signing keys & local secrets (NEVER commit)
+android/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+*.apk
+CafeGO_Defense_Presentation/

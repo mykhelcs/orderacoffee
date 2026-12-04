@@ -1,0 +1,109 @@
+name: Build & Release Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0 or latest-apk)'
+        required: false
+        default: 'latest-apk'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-release
+  cancel-in-progress: true
+
+jobs:
+  build-and-release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Configure Android release signing (when keystore secrets exist)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "Configured persistent Android release keystore."
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets not set; falling back to debug signing."
+          fi
+
+      - name: Install dependencies & run checks
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+
+      - name: Build universal release APK
+        run: |
+          flutter build apk --release \
+            --dart-define=STRIPE_PUBLIC_KEY="${{ secrets.STRIPE_PUBLIC_KEY }}" \
+            --dart-define=STRIPE_SECRET_KEY="${{ secrets.STRIPE_SECRET_KEY }}" \
+            --dart-define=PAYMONGO_PUBLIC_KEY="${{ secrets.PAYMONGO_PUBLIC_KEY }}" \
+            --dart-define=PAYMONGO_SECRET_KEY="${{ secrets.PAYMONGO_SECRET_KEY }}" \
+            --dart-define=CLOUDINARY_CLOUD_NAME="${{ secrets.CLOUDINARY_CLOUD_NAME }}" \
+            --dart-define=CLOUDINARY_UPLOAD_PRESET="${{ secrets.CLOUDINARY_UPLOAD_PRESET }}" \
+            --dart-define=CLOUDINARY_FOLDER="cafego" \
+            --dart-define=SMTP_HOST="${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}" \
+            --dart-define=SMTP_PORT="${{ secrets.SMTP_PORT || '465' }}" \
+            --dart-define=SMTP_SSL="true" \
+            --dart-define=SMTP_USERNAME="${{ secrets.SMTP_USERNAME }}" \
+            --dart-define=SMTP_PASSWORD="${{ secrets.SMTP_PASSWORD }}" \
+            --dart-define=SMTP_SENDER_EMAIL="${{ secrets.SMTP_SENDER_EMAIL }}" \
+            --dart-define=SMTP_SENDER_NAME="CafeGO"
+          cp build/app/outputs/flutter-apk/app-release.apk CafeGO-Order.apk
+          ls -lh CafeGO-Order.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CafeGO-Order-APK
+          path: CafeGO-Order.apk
+
+      - name: Publish CafeGO-Order.apk to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ github.event.inputs.release_tag || 'latest-apk' }}"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" CafeGO-Order.apk --clobber
+            gh release edit "$TAG" --latest --notes "Latest signed Android APK for CafeGO Order. Direct link: https://github.com/${{ github.repository }}/releases/latest/download/CafeGO-Order.apk"
+          else
+            gh release create "$TAG" CafeGO-Order.apk \
+              --title "CafeGO Order Android APK ($TAG)" \
+              --latest \
+              --notes "Latest signed Android APK for CafeGO Order. Direct link: https://github.com/${{ github.repository }}/releases/latest/download/CafeGO-Order.apk"
+          fi

@@ -56,6 +56,7 @@ jobs:
           git checkout -B main origin/main
           mkdir -p /tmp/preserved-docs
           if [ -f docs/presentation.html ]; then cp docs/presentation.html /tmp/preserved-docs/; fi
+          if [ -f docs/download.html ]; then cp docs/download.html /tmp/preserved-docs/; fi
           if [ -f docs/CafeGO_Order_PreFinal_Documentation.docx ]; then cp docs/CafeGO_Order_PreFinal_Documentation.docx /tmp/preserved-docs/; fi
           rm -rf docs
           mkdir -p docs
