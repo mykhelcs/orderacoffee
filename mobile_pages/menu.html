@@ -146,7 +146,7 @@
 
     function renderMenu(state) {
       CafeDemo.updateNavBadges(state);
-      document.getElementById('pausedNotice').style.display = state.storeOpen ? 'none' : 'block';
+      document.getElementById('pausedNotice').style.display = 'none';
 
       const visible = (state.menu || []).filter(i => !i.isHidden);
       const favs = state.user.favorites || [];

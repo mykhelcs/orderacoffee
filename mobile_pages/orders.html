@@ -36,7 +36,7 @@
         <div class="chips-row" style="padding:0 0 12px;" id="ordersFilterRow">
           <button type="button" class="cat-chip active" id="fAllBtn" onclick="setOrdersFilter('all')">All (0)</button>
           <button type="button" class="cat-chip" id="fActBtn" onclick="setOrdersFilter('active')">Active (0)</button>
-          <button type="button" class="cat-chip" id="fPastBtn" onclick="setOrdersFilter('past')">Past (0)</button>
+          <button type="button" class="cat-chip" id="fPastBtn" onclick="setOrdersFilter('completed')">Completed (0)</button>
         </div>
         <div id="ordersList"></div>
       </main>
@@ -61,7 +61,7 @@
       filterMode = mode;
       document.getElementById('fAllBtn').classList.toggle('active', mode === 'all');
       document.getElementById('fActBtn').classList.toggle('active', mode === 'active');
-      document.getElementById('fPastBtn').classList.toggle('active', mode === 'past');
+      document.getElementById('fPastBtn').classList.toggle('active', mode === 'completed');
       renderOrdersHub(CafeDemo.getState());
     }
 
@@ -93,7 +93,7 @@
 
     function stepStripHtml(status) {
       const steps = ['Received', 'Preparing', 'Ready', 'Done'];
-      const idx = status === 'received' ? 0 : status === 'preparing' ? 1 : status === 'ready' ? 2 : status === 'completed' ? 3 : -1;
+      const idx = status === 'received' ? 0 : status === 'preparing' ? 1 : (status === 'ready' || status === 'out_for_delivery') ? 2 : status === 'completed' ? 3 : -1;
       return `<div class="strip-grid">${steps.map((lbl, i) => `
         <div>
           <div class="strip-bar ${i <= idx ? 'reached' : ''}"></div>
@@ -108,7 +108,7 @@
         ? `Dine-In • ${o.tableNo || 'Open Seating'}`
         : o.type === 'delivery'
           ? (o.address ? `Delivery • ${o.address}` : 'Delivery')
-          : `Pickup • ${o.pickupTime || 'ASAP'}`;
+          : 'Pickup';
       const payCol = o.paymentStatus === 'paid' ? 'var(--ok)' : 'var(--mute)';
       return `
         <div class="order-card ${isActive ? 'active-card' : ''}" onclick="openOrder('${o.id}', 'order-receipt.html')">
@@ -128,7 +128,7 @@
               <div style="font-size:15.5px; font-weight:800; font-variant-numeric:tabular-nums;">${CafeDemo.peso(o.total)}</div>
             </div>
             <div style="display:flex; gap:6px;">
-              ${isActive ? `<button type="button" class="ghost-btn" style="padding:7px 10px; font-size:12px;" onclick="openOrder('${o.id}', 'order-tracking.html', event)">Track</button>` : ''}
+              ${(isActive && o.type !== 'pickup') ? `<button type="button" class="ghost-btn" style="padding:7px 10px; font-size:12px;" onclick="openOrder('${o.id}', 'order-tracking.html', event)">Track</button>` : ''}
               <button type="button" class="ghost-btn" style="padding:7px 10px; font-size:12px;" onclick="reorder('${o.id}', event)">↻ Reorder</button>
             </div>
           </div>
@@ -140,11 +140,11 @@
       CafeDemo.updateNavBadges(state);
       const orders = [...(state.orders || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       const active = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
-      const past = orders.filter(o => o.status === 'completed' || o.status === 'cancelled');
+      const completedList = orders.filter(o => o.status === 'completed' || o.status === 'cancelled');
 
       document.getElementById('fAllBtn').textContent = `All (${orders.length})`;
       document.getElementById('fActBtn').textContent = `Active (${active.length})`;
-      document.getElementById('fPastBtn').textContent = `Past (${past.length})`;
+      document.getElementById('fPastBtn').textContent = `Completed (${completedList.length})`;
 
       const wrap = document.getElementById('ordersList');
       if (!orders.length) {
@@ -153,7 +153,7 @@
       }
 
       let html = '';
-      if (filterMode !== 'past') {
+      if (filterMode !== 'completed') {
         if (active.length) {
           html += `<div class="sec-hdr">Active Orders (${active.length})</div>`;
           html += active.map(o => renderCardHtml(o, true)).join('');
@@ -162,11 +162,11 @@
         }
       }
       if (filterMode !== 'active') {
-        if (past.length) {
-          html += `<div class="sec-hdr" style="margin-top:8px;">Order History (${past.length})</div>`;
-          html += past.map(o => renderCardHtml(o, false)).join('');
-        } else if (filterMode === 'past') {
-          html += `<div class="muted-text" style="text-align:center; padding:28px 12px;">No past orders yet.</div>`;
+        if (completedList.length) {
+          html += `<div class="sec-hdr" style="margin-top:8px;">Completed Orders (${completedList.length})</div>`;
+          html += completedList.map(o => renderCardHtml(o, false)).join('');
+        } else if (filterMode === 'completed') {
+          html += `<div class="muted-text" style="text-align:center; padding:28px 12px;">No completed orders yet.</div>`;
         }
       }
       wrap.innerHTML = html;

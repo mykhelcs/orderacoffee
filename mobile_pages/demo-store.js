@@ -469,6 +469,7 @@
       received: 'Received',
       preparing: 'Preparing',
       ready: 'Ready for pickup',
+      out_for_delivery: 'Out for delivery',
       completed: 'Completed',
       cancelled: 'Cancelled'
     };
@@ -482,10 +483,11 @@
     }
     if (order.status === 'preparing') return 'Preparing';
     if (order.status === 'ready') {
-      if (order.type === 'delivery') return 'Out for Delivery';
+      if (order.type === 'delivery') return 'Ready for Rider';
       if (order.type === 'dineIn') return 'Ready to Serve';
       return 'Ready for Pickup';
     }
+    if (order.status === 'out_for_delivery') return 'Out for Delivery';
     if (order.status === 'completed') return 'Completed';
     if (order.status === 'cancelled') return 'Cancelled';
     return statusLabel(order.status);
@@ -496,7 +498,7 @@
     if (order.status === 'cancelled') return 'cancelled';
     if (order.status === 'received' && order.paymentStatus !== 'paid') return 'pending';
     if (order.status === 'preparing') return 'preparing';
-    if (order.status === 'ready') return 'ready';
+    if (order.status === 'ready' || order.status === 'out_for_delivery') return 'ready';
     if (order.status === 'completed') return 'completed';
     return '';
   }

@@ -274,7 +274,7 @@ def build_document():
         ["Customer", "Browse menu categories, customize drinks with live price updates, order ahead to skip queues, track order status live, reorder favorite drinks, manage profile and saved delivery addresses."],
         ["Barista / Staff", "View incoming orders in real-time via Kitchen Display System (KDS), manage preparation timers, process Cash/COD payments with change calculator, update order status (Received -> Preparing -> Ready -> Completed)."],
         ["Admin", "Comprehensive store management: add, edit, or hide menu items, update prices and photos, toggle stock availability, inspect daily revenue analytics, manage user roles."],
-        ["Driver / Courier", "Accept assigned delivery orders, view delivery address and GPS route coordinates, inspect customer notes, update delivery milestones, and view delivery earnings."]
+        ["Driver / Courier", "Automatically view all orders marked Ready for Pickup & Delivery on a single-driver dashboard (no manual admin assignment), toggle Out for Delivery on pickup, track live route via Advance Rider GPS & device GPS stream, collect COD payments, and view earnings."]
     ]
     t_users = doc.add_table(rows=1, cols=2)
     format_table(t_users, [1.8, 4.7], users_headers, users_data)
@@ -282,15 +282,15 @@ def build_document():
     add_h2("Main Features and Functionalities")
     p_feat = doc.add_paragraph()
     p_feat.add_run("Customer Side: ").bold = True
-    p_feat.add_run("Email & password authentication, email OTP verification, category browsing, full-text menu search, live drink customization bottom sheet (size, milk, sugar, ice, toppings), "
-                   "cart line management with notes, flexible checkout (Pickup, Dine-in with table assignment, Delivery with saved address), PayMongo cashless (GCash, Maya, Card) & Cash options, "
-                   "real-time order status stepper, order receipts, favorite drinks, order history with one-tap reorder, profile management, and loyalty reward stamp card.\n\n")
+    p_feat.add_run("Email & password auth with 6-digit SMTP OTP verification, Google Sign-In with normalized single-account-per-email validation across Google and manual logins, category browsing, full-text search, live drink customization bottom sheet (size, milk, sugar, ice, toppings), "
+                   "cart line management with notes, flexible checkout (Pickup without time slots, Dine-in with table number, Delivery with OpenStreetMap pin & Call Upon Arrival phone validation), Stripe Sandbox Card (validated Cardholder/Number/Expiry/CVC), PayMongo (GCash, Maya) & Cash options, "
+                   "real-time tracking stepper (Pickup orders open Order Details without a map; Delivery orders show live rider map and 'Order picked up — on the way!'), Completed orders hub tab, one-tap reorder, real-time notifications on order/cancellation updates, pull-to-refresh, and 8-stamp loyalty card.\n\n")
     p_feat.add_run("Staff & Barista Side: ").bold = True
-    p_feat.add_run("Live KDS ticket queue sorted oldest-first (FIFO), preparation countdown timer, interactive order details drawer, Cashier drawer with change calculation, one-tap status advancement.\n\n")
+    p_feat.add_run("Live KDS ticket queue sorted oldest-first (FIFO), preparation countdown timers, Cashier drawer with change calculation, table occupancy release, cancel-with-reason + Stripe refund workflow, and pull-to-refresh.\n\n")
     p_feat.add_run("Admin Side: ").bold = True
-    p_feat.add_run("Product catalog CRUD, image picker and upload, instant sold-out toggle, real-time daily revenue and sales breakdown charts, role-based security enforcement.\n\n")
+    p_feat.add_run("Paginated Orders console (10 orders per page) without Open/Closed store toggle or manual driver assignment, responsive mobile/tablet layouts, fallback delivery advancement, Product catalog CRUD, Cloudinary/Data-URI image upload, instant sold-out toggle, daily revenue analytics, and role management.\n\n")
     p_feat.add_run("Driver Side: ").bold = True
-    p_feat.add_run("Delivery queue, interactive customer address details, GPS location viewer, delivery completion confirmation, and courier earnings summary.")
+    p_feat.add_run("Single-driver dashboard automatically receiving all Ready delivery orders, driver-triggered Out for Delivery pickup toggle, embedded LiveOrderMap with Advance Rider GPS and optional live device GPS streaming, customer click-to-call, COD collection, pull-to-refresh, and earnings summary.")
 
     add_h2("Project Boundaries and Limitations")
     limits = [
@@ -325,15 +325,15 @@ def build_document():
     
     fr_headers = ["ID", "Feature", "User Action", "Expected System Response", "Priority"]
     fr_data = [
-        ["FR-01", "Sign Up", "Enter name, email, phone, and password", "Validates format, checks uniqueness, creates Auth account & Firestore profile, routes to Menu.", "Core"],
-        ["FR-02", "Log In / Log Out", "Enter email and password", "Authenticates credentials and redirects according to role (Customer to Menu, Staff/Admin to Workspace).", "Core"],
+        ["FR-01", "Sign Up", "Enter name, email, phone, and password", "Validates format & checks email provider lookup, sends 6-digit SMTP OTP, creates Auth account & Firestore profile.", "Core"],
+        ["FR-02", "Log In / Google Auth", "Enter email/password or Sign in with Google", "Enforces single-account-per-email validation across Google & manual login; redirects by role (Customer, Staff, Admin, Driver).", "Core"],
         ["FR-03", "Browse Menu", "Tap category chip (Coffee, Iced, Pastry)", "Filters and displays available catalog items with photos, descriptions, and base prices.", "Core"],
         ["FR-04", "Search Menu", "Type keywords in search input", "Instantly filters catalog items matching name or ingredients in real time.", "Core"],
         ["FR-05", "Customize Drink", "Select size, milk, sugar, ice, and add-ons", "Calculates live price deltas and reflects subtotal immediately on action button.", "Core"],
         ["FR-06", "Manage Cart", "Adjust item quantity, edit options, or remove", "Updates cart line items, applies pricing rules, and recalculates total instantly.", "Core"],
-        ["FR-07", "Checkout Order", "Select order type, enter details, submit", "Validates inputs, generates Firestore order ticket with status 'received'.", "Core"],
-        ["FR-08", "Track Order", "Open active order tracking screen", "Streams live status (Received -> Preparing -> Ready -> Completed) with dynamic stepper.", "Core"],
-        ["FR-09", "Order History & Reorder", "Select previous order and tap 'Reorder'", "Validates current item availability and rebuilds cart in one tap.", "Core"],
+        ["FR-07", "Checkout Order", "Select Pickup, Dine-In, or Delivery; enter payment", "Pickup omits time slots; Delivery validates address & GPS pin; Card validates letters-only name & numeric digits/MM-YY/CVC.", "Core"],
+        ["FR-08", "Track Order", "Open active delivery or pickup order", "Delivery streams live stepper & rider map ('Order picked up — on the way!'); Pickup shows Order Details without a map.", "Core"],
+        ["FR-09", "Orders Hub & Reorder", "Filter All, Active, Completed, Cancelled; tap Reorder", "Completed orders replace 'Past' tab; pull-to-refresh reloads streams; Reorder validates stock & rebuilds cart.", "Core"],
         ["FR-10", "Favorites", "Tap heart icon on menu item card", "Saves or removes item ID in user's favorites array in Firestore.", "Core"],
         ["FR-11", "Manage Profile", "Edit name, phone, or saved addresses", "Validates input (PH phone format) and updates Firestore user document.", "Core"],
         ["FR-12", "Manage Catalog", "Add, edit, or archive catalog items", "Uploads image to Storage, writes document to 'menu' collection, syncs instantly.", "Core"],
@@ -341,10 +341,10 @@ def build_document():
         ["FR-14", "Live KDS Queue", "Barista opens Kitchen Display queue", "Streams pending orders sorted oldest-first (FIFO) with prep timer.", "Core"],
         ["FR-15", "Update Order Status", "Staff taps next status button", "Atomically transitions order state; customer device updates within 2 seconds.", "Core"],
         ["FR-16", "Loyalty Rewards", "Complete qualifying coffee orders", "Awards 1 stamp per completed order; grants free drink reward voucher upon 8 stamps.", "Core / Codebase"],
-        ["FR-17", "Order Notifications", "Order transitions to 'Ready' or 'Out'", "Triggers local system notification and updates in-app banner.", "Core / Codebase"],
+        ["FR-17", "Order Notifications", "Order updates to Ready, Out for Delivery, or Cancelled", "Creates scoped Firestore notifications for Customer/Staff/Admin/Driver & triggers local alerts on status/cancel/refund changes.", "Core / Codebase"],
         ["FR-18", "Sales Analytics", "Open admin reports tab", "Displays real-time daily order volume, revenue total, and payment method breakdown.", "Core / Codebase"],
-        ["FR-19", "Payment Processing", "Select PayMongo (GCash/Maya/Card) or Cash", "Creates PayMongo checkout session or records cash transaction with cashier change calculator.", "Codebase Extension"],
-        ["FR-20", "Driver Delivery Dispatch", "Driver accepts assigned delivery", "Displays customer address, map coordinates, delivery notes, and milestone tracker.", "Codebase Extension"],
+        ["FR-19", "Payment Processing", "Select Stripe Card, GCash/Maya, or Cash/COD", "Validates Stripe Sandbox Card fields & authorizes PaymentIntent; supports PayMongo, Counter, and COD collection.", "Codebase Extension"],
+        ["FR-20", "Single-Driver Dispatch & GPS", "Staff marks Ready; Driver toggles Out for Delivery", "Ready delivery orders auto-appear on Driver Dashboard without admin assignment; Driver triggers Out for Delivery & operates Advance Rider GPS live tracker.", "Codebase Extension"],
         ["FR-21", "Order Rating & Feedback", "Rate completed order (1-5 stars + note)", "Saves rating to 'ratings' collection and calculates merchant satisfaction score.", "Codebase Extension"]
     ]
     t_fr = doc.add_table(rows=1, cols=5)
@@ -382,8 +382,8 @@ def build_document():
     flow_bullets = [
         ("Customer Lifecycle", "Login / Sign Up -> Catalog Browsing -> Item Customization (Bottom Sheet) -> Cart Verification -> Checkout (Select Pickup / Dine-In / Delivery) -> Live Order Tracking -> Receipt / History -> One-Tap Reorder."),
         ("Staff KDS Lifecycle", "Staff Login -> Live KDS Queue -> Inspect Order Specifications -> Tap 'Start Preparing' (Status: Preparing) -> Tap 'Ready' (Status: Ready) -> Cash Tender / Handoff -> Complete."),
-        ("Order State Machine", "RECEIVED -> PREPARING -> READY -> COMPLETED (Cancellation permitted by customer only while in 'RECEIVED' state)."),
-        ("Driver Lifecycle", "Driver Login -> Delivery Queue -> Accept Assignment -> Inspect Customer Notes & Coordinates -> Deliver & Collect Cash (if COD) -> Mark Completed.")
+        ("Order State Machine", "RECEIVED -> PREPARING -> READY -> OUT_FOR_DELIVERY (Delivery, triggered by Driver) -> COMPLETED (Cancellation allowed for customer while RECEIVED; staff/admin with reason)."),
+        ("Driver Lifecycle", "Driver Login -> Ready Orders auto-listed (no manual assignment) -> Toggle 'Out for Delivery' on pickup (updates Customer tracking & notifications) -> Advance Rider GPS / Share Live GPS -> Collect Cash (if COD) -> Mark Completed.")
     ]
     for f_title, f_desc in flow_bullets:
         bp = doc.add_paragraph(style='List Bullet')
@@ -406,27 +406,27 @@ def build_document():
     
     screen_headers = ["#", "Screen / Component", "Key UI Elements & Technical Implementation in Codebase"]
     screen_data = [
-        ["1", "Login Screen", "Branded CafeGO logo, email & password fields, role detection, smooth tab switch between Sign In and Sign Up."],
+        ["1", "Login Screen", "Branded CafeGO logo, email/password fields, Sign in with Google with same-email account validation, responsive layout."],
         ["2", "Sign Up Screen", "Full name, email, Philippine phone (+63) input formatter, password validation, terms acknowledgement."],
         ["3", "Email Verification", "6-digit OTP entry screen for email verification prior to activation."],
         ["4", "Menu Home Screen", "Search bar, category filter chips (Hot, Iced, Non-Coffee, Pastries, Merch), coffee cards with photos and sold-out badges."],
         ["5", "Drink Customization", "Modal bottom sheet: size selector (S/M/L), milk alternatives, sugar level slider, ice level, add-on checkboxes, live price button."],
         ["6", "Cart Screen", "Detailed cart lines with custom options breakdown, quantity stepper (+/-), order special instructions note, checkout CTA."],
-        ["7", "Checkout Screen", "Order type tab (Pickup / Dine-In with table number / Delivery with address), payment selector (Cash / Counter / GCash / Maya / Card)."],
-        ["8", "Order Tracking Screen", "Real-time 4-step vertical status stepper, barista prep timer, delivery courier graphic, order summary drawer."],
-        ["9", "Order Receipt Screen", "Digital customer receipt with unique order ID, timestamp, items breakdown, payment status, and order QR code."],
-        ["10", "Order History Screen", "Chronological list of past orders with status chips, item counts, total spend, Track button, and one-tap Reorder button."],
+        ["7", "Checkout Screen", "Pickup/Dine-In/Delivery selector (no Pickup Time slots), table picker, OpenStreetMap pin & Call Upon Arrival, Stripe Card validation, Cash/GCash/Maya."],
+        ["8", "Order Tracking Screen", "Delivery shows live rider map, ETA, 4-step/5-step stepper & 'Order picked up — on the way!'; Pickup opens Order Details without a map."],
+        ["9", "Order Receipt Screen", "Digital customer receipt with unique order ID, timestamp, items breakdown, payment status, SMTP email receipt status, and QR code."],
+        ["10", "Order History Screen", "Filter chips (All, Active, Completed, Cancelled), status chips, pull-to-refresh, Track button (Delivery/Dine-In only), and one-tap Reorder."],
         ["11", "Favorites Screen", "List of saved customer drinks with quick 'Add to Cart' action."],
         ["12", "Customer Profile", "User avatar, name, phone, email, saved delivery addresses manager, loyalty stamp summary, and logout button."],
         ["13", "Loyalty Rewards Screen", "Interactive 8-stamp loyalty card visualizer showing active earned coffee cups and free drink voucher code."],
-        ["14", "Admin Dashboard", "Overview of store activity, quick navigation to catalog, inventory, and analytics."],
+        ["14", "Admin Console", "Responsive console (Orders paginated 10/page, Catalog, Analytics, Staff/Users tabs) with pull-to-refresh and no manual Open/Closed toggle or driver assignment."],
         ["15", "Menu Management", "Catalog table with search, item photo, base price, category, edit modal, and archive button."],
         ["16", "Item Form & Image Upload", "Form to add/edit menu items with category picker, price deltas, image picker, and Storage upload."],
         ["17", "Sold-Out / Inventory Switch", "Instant toggle per item to mark out-of-stock without deleting menu entries."],
         ["18", "Daily Sales Summary", "Visual charts showing today's order count, gross revenue, and revenue breakdown by payment type."],
         ["19", "Staff KDS Queue", "Kitchen display board with incoming tickets, elapsed timer, table numbers, and one-tap advance button."],
-        ["20", "Driver Delivery Queue", "List of ready delivery orders, customer address, and distance."],
-        ["21", "Driver Delivery Detail", "Interactive map view with coordinates, customer phone dialer, delivery notes, and delivery completion confirmation."]
+        ["20", "Driver Delivery Queue", "Single-driver dashboard auto-listing all Ready delivery orders with +₱45 fee, pull-to-refresh, and 'Out for Delivery' pickup toggle."],
+        ["21", "Driver Active Delivery & GPS", "Embedded LiveOrderMap tracker, Advance Rider GPS button, Share Live Device GPS switch, click-to-call customer, Navigate, and Complete & Collect."]
     ]
     t_screen = doc.add_table(rows=1, cols=3)
     format_table(t_screen, [0.4, 2.0, 4.1], screen_headers, screen_data)
@@ -485,7 +485,7 @@ def build_document():
         ["Backend as a Service", "Firebase Suite", "Firebase Auth, Cloud Firestore, Firebase Storage, Cloud Functions, and FCM."],
         ["Local Storage", "shared_preferences (^2.3.2)", "Caches local session preferences and offline cart backups."],
         ["Mapping & Coordinates", "flutter_map & latlong2", "Renders open-source Leaflet map views for delivery driver navigation."],
-        ["Testing & Mocking", "flutter_test, fake_cloud_firestore, firebase_auth_mocks, mocktail", "Comprehensive unit and widget test suite executing 170+ automated deterministic tests."],
+        ["Testing & Mocking", "flutter_test, fake_cloud_firestore, firebase_auth_mocks, mocktail", "Comprehensive unit and widget test suite executing 293 automated deterministic tests."],
         ["CI / CD Pipeline", "GitHub Actions", "Automated linting, test execution, and deployment to GitHub Pages on every commit."]
     ]
     t_tech = doc.add_table(rows=1, cols=3)
@@ -509,9 +509,11 @@ def build_document():
     
     schema_headers = ["Collection Path", "Document Key Fields & Types", "Relationship & Security Rules"]
     schema_data = [
-        ["users/{uid}", "name (str), email (str), phone (str), role ('customer'|'staff'|'admin'|'driver'), favorites (array[str]), stamps (int), addresses (array[map]), createdAt (timestamp)", "User profile document. Readable/writable by owner; role mutations restricted to admin."],
-        ["menu/{itemId}", "name (str), category (str), description (str), basePrice (num), imageUrl (str), isAvailable (bool), isHidden (bool), options (map: sizes, milks, sugar, ice, addOns)", "Publicly readable; mutations restricted to staff and admin."],
-        ["orders/{orderId}", "userId (str), userName (str), items (array[map]), subtotal (num), deliveryFee (num), total (num), type ('pickup'|'dine-in'|'delivery'), tableNo (str), address (str), payment (str), status ('received'|'preparing'|'ready'|'completed'|'cancelled'), createdAt (timestamp)", "Owner creates & reads; staff/admin read & update status. Items denormalized to freeze price at purchase."],
+        ["users/{uid}", "name (str), email (str), emailLower (str), authProviders (array), phone (str), role ('customer'|'staff'|'admin'|'driver'), favorites (array), stamps (int), addresses (array), vehicleType/Plate, isAvailable", "Readable by owner, verified same-email owner lookup, or staff/admin; role changes admin-only."],
+        ["auth_lookup/{emailLower}", "providers (array['password'|'google']), updatedAt (timestamp)", "Non-PII lookup enforcing single-account validation across Google Sign-In and manual login."],
+        ["menu/{itemId}", "name (str), category (str), description (str), basePrice (num), imageUrl (str), isAvailable (bool), isHidden (bool), options (map: sizes, milks, sugar, ice, addOns)", "Publicly readable; mutations restricted to staff and admin (stock decrement allowed on order/cancel)."],
+        ["orders/{orderId}", "userId, userName, items, subtotal, deliveryFee, total, type, tableNo, address, payment, paymentStatus, status ('received'|'preparing'|'ready'|'out_for_delivery'|'completed'|'cancelled'), deliveryPoolOpen, riderLat, riderLng, driverId, cancelReason, refundStatus", "Owner creates/reads; staff/admin manage; single driver reads all delivery orders, triggers Out for Delivery, updates rider GPS, completes COD."],
+        ["notifications/{notificationId}", "recipientRole, recipientTarget, orderId, type, title, message, isRead, createdAt", "Scoped strictly to target user/role; alerts customer, staff, admin, and driver on status/cancel/refund events."],
         ["sales/{yyyy-MM-dd}", "date (str), orderCount (int), totalRevenue (num), paymentBreakdown (map)", "Aggregated sales ledger updated via backend service; staff/admin read-only."],
         ["ratings/{orderId}", "orderId (str), userId (str), rating (int 1-5), feedback (str), createdAt (timestamp)", "Customer feedback on completed orders."]
     ]
@@ -567,7 +569,7 @@ def build_document():
         ["Weeks 3 to 4: Design & Prototyping", "Interactive HTML UI prototype, Flutter project scaffolding, theme configuration, navigation skeleton, Firebase connection established."],
         ["Pre-Final Presentation Milestone", "Working prototype demonstrated with live Firebase Auth, Firestore real-time menu loading, cart management, and order placement."],
         ["Weeks 5 to 7: Full System Development", "Complete implementation of 4 RBAC workspaces (Customer, Staff KDS, Admin, Driver), PayMongo integration, instant inventory toggles."],
-        ["Week 8 onward: Hardening & Final Submission", "Comprehensive unit and widget testing (170 automated test cases), security audit, documentation in .docx, final live demonstration."]
+        ["Week 8 onward: Hardening & Final Submission", "Comprehensive unit and widget testing (293 automated test cases), Firestore Rules deployment, responsive overflow audit, documentation in .docx, final live demonstration."]
     ]
     t_mile = doc.add_table(rows=1, cols=2)
     format_table(t_mile, [2.2, 4.3], mile_headers, mile_data)
@@ -577,7 +579,7 @@ def build_document():
         "To guarantee rock-solid stability and prevent regression:\n"
         "• Test-Driven Development (TDD): Domain business logic (cart pricing, delivery fees, order state transitions) is unit-tested using 'fake_cloud_firestore' and 'firebase_auth_mocks'.\n"
         "• Widget Testing: Every primary user journey (Login, Menu, Cart, Checkout, KDS) is validated using Flutter widget tests.\n"
-        "• 170 Passed Automated Tests: The current project codebase achieves a 100% pass rate across all 170 test cases.\n"
+        "• 293 Passed Automated Tests: The current project codebase achieves a 100% pass rate across all 293 test cases.\n"
         "• Continuous Integration: GitHub Actions executes 'flutter analyze' and 'flutter test' automatically on all pull requests."
     )
 

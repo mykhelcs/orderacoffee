@@ -144,11 +144,13 @@
           ? 'Delivery'
           : (o.type === 'dineIn'
             ? `Dine-In • ${o.tableNo || 'Open Seating'}${o.serveware ? ` • ${o.serveware}` : ''}`
-            : `Pickup${o.pickupTime ? ` • ${o.pickupTime}` : ''}`);
+            : 'Pickup');
 
         let primaryCtaHtml = '';
-        if (o.status === 'ready' && o.type === 'delivery') {
-          const riderLbl = o.driverName ? `Out with ${o.driverName}` : 'Awaiting Rider Pickup';
+        if ((o.status === 'ready' || o.status === 'out_for_delivery') && o.type === 'delivery') {
+          const riderLbl = o.status === 'out_for_delivery'
+            ? `Out for delivery${o.driverName ? ` with ${o.driverName}` : ''}`
+            : 'Awaiting Rider Pickup';
           primaryCtaHtml = `<div class="rider-wait-pill">🛵 ${riderLbl}</div>`;
         } else {
           const blocked = o.status === 'received' && isUnpaid;

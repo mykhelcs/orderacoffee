@@ -145,7 +145,7 @@
         ? `Delivery • ${ord.address || 'BGC, Taguig'}`
         : ord.type === 'dineIn'
           ? `Dine-In • ${ord.tableNo || 'Open Seating'}${ord.serveware ? ` (${ord.serveware})` : ''}`
-          : `Pickup • ${ord.pickupTime || 'ASAP'}`;
+          : 'Counter Pickup';
 
       const banner = document.getElementById('rcEmailBanner');
       const emailBtn = document.getElementById('emailRcBtn');

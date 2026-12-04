@@ -43,12 +43,13 @@
           </div>
 
           <div style="font-size:12px; font-weight:700; color:var(--mute); margin-bottom:6px;">Cardholder &amp; Test Card</div>
-          <input id="cardHolderInput" type="text" class="card-field" value="Customer User" />
-          <input id="cardNumInput" type="text" class="card-field" value="4242 •••• •••• 4242" />
+          <input id="cardHolderInput" type="text" class="card-field" value="Customer User" placeholder="Cardholder Name (letters only)" />
+          <input id="cardNumInput" type="text" inputmode="numeric" maxlength="19" class="card-field" value="4242 4242 4242 4242" placeholder="1234 5678 9012 3456" />
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <input type="text" class="card-field" value="12/28" />
-            <input type="text" class="card-field" value="424" />
+            <input id="cardExpInput" type="text" inputmode="numeric" maxlength="5" class="card-field" value="12/28" placeholder="MM/YY" />
+            <input id="cardCvcInput" type="text" inputmode="numeric" maxlength="4" class="card-field" value="424" placeholder="CVV" />
           </div>
+          <div id="cardErrText" style="display:none; color:var(--bad); font-size:11.5px; font-weight:600; margin-bottom:6px;"></div>
 
           <button type="button" id="stripePayCta" class="brand-btn" style="margin-top:6px;" onclick="authorizeNow()">
             <span id="payCtaLabel">Pay ₱ 310.00</span>
@@ -80,6 +81,34 @@
     }
 
     function authorizeNow() {
+      const holder = (document.getElementById('cardHolderInput').value || '').trim();
+      const digits = (document.getElementById('cardNumInput').value || '').replace(/\D/g, '');
+      const exp = (document.getElementById('cardExpInput').value || '').trim();
+      const cvc = (document.getElementById('cardCvcInput').value || '').trim();
+      const errEl = document.getElementById('cardErrText');
+
+      if (!holder || /\d/.test(holder)) {
+        errEl.style.display = 'block';
+        errEl.textContent = 'Cardholder name must contain letters only (no numbers).';
+        return;
+      }
+      if (digits.length < 13 || digits.length > 19) {
+        errEl.style.display = 'block';
+        errEl.textContent = 'Card number must be 13–19 digits.';
+        return;
+      }
+      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(exp)) {
+        errEl.style.display = 'block';
+        errEl.textContent = 'Expiry must be valid MM/YY.';
+        return;
+      }
+      if (!/^\d{3,4}$/.test(cvc)) {
+        errEl.style.display = 'block';
+        errEl.textContent = 'CVV/CVC must be 3–4 digits.';
+        return;
+      }
+      errEl.style.display = 'none';
+
       CafeDemo.setState(s => {
         const ord = s.orders.find(o => o.id === targetId);
         if (ord) {

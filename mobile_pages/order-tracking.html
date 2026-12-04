@@ -36,11 +36,11 @@
       <div class="tracking-stack">
         <div class="blurred-appbar">
           <a href="orders.html" class="icon-btn-sm" aria-label="Back">←</a>
-          <span style="font-size:17px; font-weight:700;">Order Tracking</span>
+          <span id="trackAppTitle" style="font-size:17px; font-weight:700;">Order Tracking</span>
           <a href="order-receipt.html" class="icon-btn-sm" title="Receipt">🧾</a>
         </div>
 
-        <div class="live-map-box" style="position:absolute; top:0; left:0; right:0; height:225px; border-radius:0; border:none;">
+        <div id="trackMapBox" class="live-map-box" style="position:absolute; top:0; left:0; right:0; height:225px; border-radius:0; border:none;">
           <svg width="100%" height="100%" viewBox="0 0 390 225" style="position:absolute; inset:0;">
             <path d="M 66 156 Q 186 78 308 122" fill="none" stroke="#5A3825" stroke-width="4.5" stroke-linecap="round"/>
           </svg>
@@ -50,7 +50,7 @@
           <div class="map-marker" style="right:62px; top:104px; background:#D6336C; color:#FFFFFF;">📍</div>
         </div>
 
-        <div class="tracking-sheet">
+        <div id="trackingSheet" class="tracking-sheet">
           <div class="sheet-drag"></div>
           <div class="screen-scroll page-pad" style="padding-top:6px;">
             <div class="row-between" style="margin-bottom:10px;">
@@ -194,6 +194,11 @@
       if (!ord) return;
       curOrder = ord;
 
+      const isPickup = ord.type === 'pickup';
+      document.getElementById('trackAppTitle').textContent = isPickup ? 'Order Details' : 'Order Tracking';
+      document.getElementById('trackMapBox').style.display = isPickup ? 'none' : 'block';
+      document.getElementById('trackingSheet').style.marginTop = isPickup ? '56px' : '175px';
+
       document.getElementById('trackOrderId').textContent = 'Order #' + ord.id;
       const badge = document.getElementById('trackPayBadge');
       const isPaid = ord.paymentStatus === 'paid';
@@ -212,7 +217,18 @@
       let subline = 'We have received your order!';
       if (ord.status === 'received') { activeIdx = 0; subline = 'We have received your order!'; }
       else if (ord.status === 'preparing') { activeIdx = 1; headline = '12–15 mins'; subline = 'Baristas are handcrafted-brewing your order.'; }
-      else if (ord.status === 'ready') { activeIdx = 2; headline = ord.type === 'delivery' ? '5–10 mins' : 'Ready Now'; subline = ord.type === 'delivery' ? 'Your order is on the way!' : 'Ready for counter pickup!'; }
+      else if (ord.status === 'ready') {
+        activeIdx = 2;
+        headline = ord.type === 'delivery' ? '5–10 mins' : 'Ready Now';
+        subline = ord.type === 'delivery' ? 'Order is ready and awaiting rider pickup!' : 'Ready for counter pickup!';
+      }
+      else if (ord.status === 'out_for_delivery') {
+        activeIdx = 2;
+        headline = '5–10 mins';
+        subline = ord.driverName
+          ? `Order picked up by ${ord.driverName} — your order is on the way!`
+          : 'Order picked up — your order is on the way!';
+      }
       else if (ord.status === 'completed') { activeIdx = 3; headline = 'Delivered'; subline = 'Enjoy your CafeGO comfort brew!'; }
       else if (ord.status === 'cancelled') { activeIdx = -1; headline = 'Cancelled'; subline = 'Order cancelled.'; }
 

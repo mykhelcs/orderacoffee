@@ -50,10 +50,9 @@
             <div id="driverSyncBox" class="driver-box">
               <div style="width:36px; height:36px; border-radius:50%; background:rgba(212,163,115,0.2); display:flex; align-items:center; justify-content:center; flex-shrink:0;">🛵</div>
               <div style="flex:1;">
-                <div id="assignedDriverLbl" style="font-size:13px; font-weight:700;">No Driver Assigned</div>
-                <div id="assignedDriverSub" class="muted-text" style="font-size:11.5px;">Waiting for assignment</div>
+                <div id="assignedDriverLbl" style="font-size:13px; font-weight:700;">Single-Driver Delivery Queue</div>
+                <div id="assignedDriverSub" class="muted-text" style="font-size:11.5px;">Auto-appears on Driver Dashboard once Ready</div>
               </div>
-              <button type="button" id="assignBtn" onclick="document.getElementById('driverModal').classList.add('open')" style="background:none; border:none; color:var(--brand); font-weight:700; font-size:12.5px; cursor:pointer;">Assign</button>
             </div>
 
             <h2 id="mdItemsTitle" style="font-family:var(--font-serif); font-size:16px; font-weight:700; margin-bottom:8px;">Items Ordered</h2>
@@ -78,16 +77,6 @@
         </div>
       </div>
 
-      <div class="driver-picker-modal" id="driverModal">
-        <div class="dialog-card">
-          <h3 style="font-family:var(--font-serif); font-size:17px; font-weight:700; margin-bottom:10px;">Assign Driver</h3>
-          <div id="driversChoiceList"></div>
-          <div style="display:flex; justify-content:flex-end; margin-top:10px;">
-            <button type="button" onclick="document.getElementById('driverModal').classList.remove('open')" class="ghost-btn">Cancel</button>
-          </div>
-        </div>
-      </div>
-
       <div class="home-bar-wrap" style="background:var(--card);"><div class="home-bar"></div></div>
     </div>
   </div>
@@ -96,21 +85,6 @@
   <script src="shared.js"></script>
   <script>
     let modalOrder = null;
-
-    function selectDriver(uid, name) {
-      if (!modalOrder) return;
-      CafeDemo.setState(s => {
-        const o = s.orders.find(x => x.id === modalOrder.id);
-        if (o) {
-          o.driverId = uid;
-          o.driverName = name;
-          o.driverStatus = 'assigned';
-          s.driver.activeOrderId = o.id;
-        }
-        return s;
-      });
-      document.getElementById('driverModal').classList.remove('open');
-    }
 
     function advanceModalOrder(next) {
       if (!modalOrder) return;
@@ -181,23 +155,24 @@
         ? 'Delivery Order'
         : o.type === 'dineIn'
           ? `Dine-In • ${o.tableNo || 'Open Seating'}${o.serveware ? ` (${o.serveware})` : ''}`
-          : `Pick-Up • ${o.pickupTime || 'ASAP'}`;
+          : 'Pick-Up Order';
       document.getElementById('mdAddr').textContent = o.address || o.branchName;
 
       document.getElementById('driverSyncBox').style.display = o.type === 'delivery' ? 'flex' : 'none';
-      document.getElementById('assignedDriverLbl').textContent = o.driverName ? 'Driver: ' + o.driverName : 'No Driver Assigned';
-      document.getElementById('assignedDriverSub').textContent = o.driverStatus ? 'Status: ' + o.driverStatus.toUpperCase() : 'Waiting for driver assignment';
-      document.getElementById('assignBtn').textContent = o.driverId ? 'Reassign' : 'Assign';
-
-      const drivers = (state.usersDirectory || []).filter(u => u.role === 'driver');
-      document.getElementById('driversChoiceList').innerHTML = drivers.map(d => `
-        <div class="card-box" style="margin-bottom:8px; cursor:pointer;" onclick="selectDriver('${d.uid}', '${d.name}')">
-          <div class="row-between">
-            <div><strong style="font-size:13.5px;">🛵 ${d.name}</strong><div class="muted-text" style="font-size:11.5px;">${d.phone}</div></div>
-            ${o.driverId === d.uid ? '<span style="color:var(--ok); font-weight:800;">✓</span>' : ''}
-          </div>
-        </div>
-      `).join('');
+      document.getElementById('assignedDriverLbl').textContent = o.status === 'out_for_delivery'
+        ? 'Driver: ' + (o.driverName || 'Active Rider')
+        : o.status === 'completed'
+          ? 'Driver: ' + (o.driverName || 'Delivery Partner')
+          : o.status === 'ready'
+            ? 'Available on Driver Dashboard'
+            : 'Single-Driver Delivery Queue';
+      document.getElementById('assignedDriverSub').textContent = o.status === 'out_for_delivery'
+        ? 'Picked up — Out for delivery'
+        : o.status === 'completed'
+          ? 'Delivered to customer'
+          : o.status === 'ready'
+            ? 'Ready for driver to pick up & start delivery'
+            : 'Auto-appears on Driver Dashboard once Ready';
 
       document.getElementById('mdItemsTitle').textContent = `Items Ordered (${o.items.length})`;
       document.getElementById('mdItemsList').innerHTML = o.items.map(it => `
@@ -216,14 +191,21 @@
       pb.className = 'status-badge ' + (o.paymentStatus === 'paid' ? 'paid' : 'pending');
       pb.textContent = o.paymentStatus.toUpperCase();
 
-      const nextSt = o.status === 'received' ? 'preparing' : o.status === 'preparing' ? 'ready' : o.status === 'ready' ? 'completed' : null;
+      const nextSt = o.status === 'received'
+        ? 'preparing'
+        : o.status === 'preparing'
+          ? 'ready'
+          : o.status === 'ready'
+            ? (o.type === 'delivery' ? 'out_for_delivery' : 'completed')
+            : o.status === 'out_for_delivery'
+              ? 'completed'
+              : null;
       const unpaidActive = o.paymentStatus !== 'paid' && o.status !== 'cancelled';
       document.getElementById('mdFooter').innerHTML = `
         ${unpaidActive ? `<button type="button" class="ghost-btn" style="width:100%; height:40px; margin-bottom:8px;" onclick="markModalOrderPaid()">💵 Mark Payment Paid</button>` : ''}
         ${nextSt ? `<button type="button" class="brand-btn" style="height:46px; font-size:14px; margin-bottom:8px;" onclick="advanceModalOrder('${nextSt}')">Advance to ${CafeDemo.statusLabel(nextSt)}</button>` : ''}
         <div style="display:flex; gap:8px;">
-          ${(o.type === 'delivery' && o.status === 'ready') ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="bumpModalGps()">🛵 Advance GPS</button>` : ''}
-          ${(o.status === 'received' || o.status === 'preparing') ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="cancelModalOrder()">Cancel Order</button>` : ''}
+          ${(o.status === 'received' || o.status === 'preparing' || o.status === 'ready') ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="cancelModalOrder()">Cancel Order</button>` : ''}
         </div>
       `;
     });

@@ -21,16 +21,12 @@
         <span>9:41</span><div class="dynamic-island"></div><div class="status-icons"><span>5G</span><span>■■</span></div>
       </div>
 
-      <header class="admin-top-bar">
+      <header class="admin-top-bar" style="flex-wrap:wrap; row-gap:6px;">
         <div class="app-logo">
           <div class="app-logo-emblem sm"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18 8h1a4 4 0 0 1 0 8h-1v1a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V8h16zm0 6h1a2 2 0 0 0 0-4h-1v4z"/></svg></div>
           <div class="app-logo-wordmark" style="font-size:15.5px;">Cafe<span class="go">GO</span></div>
         </div>
-        <span class="admin-badge">🛡️ ADMIN</span>
-        <button type="button" class="store-pill" id="storeStatusBtn" onclick="toggleStoreOpen()">
-          <span class="store-dot"></span>
-          <span id="storeStatusText">Open</span>
-        </button>
+        <span class="admin-badge">🛡️ ADMIN CONSOLE</span>
         <div style="flex:1;"></div>
         <button type="button" class="icon-btn-sm" onclick="toggleAppTheme()">◐</button>
         <a href="menu.html" class="icon-btn-sm" title="View Customer Menu">🏪</a>
@@ -40,7 +36,7 @@
       <main class="screen-scroll page-pad" style="padding-top:12px;">
         <div class="admin-search">
           <span style="color:var(--mute);">🔍</span>
-          <input type="text" id="orderQuery" placeholder="Search orders by ID or customer name..." oninput="renderOrders(CafeDemo.getState())" />
+          <input type="text" id="orderQuery" placeholder="Search orders by ID or customer name..." oninput="orderPage=1; renderOrders(CafeDemo.getState())" />
         </div>
 
         <div class="chips-row" style="margin-bottom:10px;">
@@ -48,11 +44,13 @@
           <button type="button" class="cat-chip" onclick="pickStatus('received', this)">Received</button>
           <button type="button" class="cat-chip" onclick="pickStatus('preparing', this)">Preparing</button>
           <button type="button" class="cat-chip" onclick="pickStatus('ready', this)">Ready</button>
+          <button type="button" class="cat-chip" onclick="pickStatus('out_for_delivery', this)">Out for delivery</button>
           <button type="button" class="cat-chip" onclick="pickStatus('completed', this)">Completed</button>
           <button type="button" class="cat-chip" onclick="pickStatus('cancelled', this)">Cancelled</button>
         </div>
 
         <div id="adminOrdersList"></div>
+        <div id="adminPaginationBar" style="margin-top:8px;"></div>
       </main>
 
       <nav class="admin-bottom-bar">
@@ -70,14 +68,18 @@
   <script src="shared.js"></script>
   <script>
     let activeSt = 'All';
+    let orderPage = 1;
+    const PAGE_SIZE = 10;
 
-    function toggleStoreOpen() {
-      CafeDemo.setState(s => { s.storeOpen = !s.storeOpen; return s; });
-    }
     function pickStatus(st, btn) {
       activeSt = st;
+      orderPage = 1;
       btn.parentElement.querySelectorAll('.cat-chip').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      renderOrders(CafeDemo.getState());
+    }
+    function setOrderPage(p) {
+      orderPage = p;
       renderOrders(CafeDemo.getState());
     }
     function openDetails(id) {
@@ -122,20 +124,7 @@
         return s;
       });
     }
-    function bumpGps(id) {
-      CafeDemo.setState(s => {
-        const o = s.orders.find(x => x.id === id);
-        if (o) o.riderProgress = Math.min(0.95, Number(((o.riderProgress || 0.2) + 0.25).toFixed(2)));
-        return s;
-      });
-    }
-
     function renderOrders(state) {
-      const btn = document.getElementById('storeStatusBtn');
-      const txt = document.getElementById('storeStatusText');
-      btn.classList.toggle('paused', !state.storeOpen);
-      txt.textContent = state.storeOpen ? 'Open' : 'Paused';
-
       const orders = state.orders || [];
       const activeCount = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled').length;
       document.getElementById('ordersTabLbl').textContent = activeCount ? `Orders (${activeCount})` : 'Orders';
@@ -148,18 +137,33 @@
       });
 
       const list = document.getElementById('adminOrdersList');
+      const pager = document.getElementById('adminPaginationBar');
       if (!filtered.length) {
         list.innerHTML = `<div style="text-align:center; padding:42px 16px;" class="muted-text">No matching orders</div>`;
+        pager.innerHTML = '';
         return;
       }
 
-      list.innerHTML = filtered.map(o => {
-        const nextSt = o.status === 'received' ? 'preparing' : o.status === 'preparing' ? 'ready' : o.status === 'ready' ? 'completed' : null;
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (orderPage > totalPages) orderPage = totalPages;
+      const start = (orderPage - 1) * PAGE_SIZE;
+      const paged = filtered.slice(start, start + PAGE_SIZE);
+
+      list.innerHTML = paged.map(o => {
+        const nextSt = o.status === 'received'
+          ? 'preparing'
+          : o.status === 'preparing'
+            ? 'ready'
+            : o.status === 'ready'
+              ? (o.type === 'delivery' ? 'out_for_delivery' : 'completed')
+              : o.status === 'out_for_delivery'
+                ? 'completed'
+                : null;
         const typeLbl = o.type === 'delivery'
           ? `Delivery • ${o.address || ''}`
           : o.type === 'dineIn'
             ? `Dine-In • ${o.tableNo || 'Open Seating'}`
-            : `Pickup • ${o.pickupTime || 'ASAP'}`;
+            : 'Pickup';
         const unpaidActive = o.paymentStatus !== 'paid' && o.status !== 'cancelled';
         return `
           <div class="admin-order-card">
@@ -177,13 +181,21 @@
               ${nextSt ? `<button type="button" class="brand-btn" style="height:42px; font-size:13.5px;" onclick="advanceOrder('${o.id}', '${nextSt}')">Mark as ${CafeDemo.statusLabel(nextSt).toLowerCase()}</button>` : ''}
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 ${unpaidActive ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="markOrderPaid('${o.id}')">💵 Mark Paid</button>` : ''}
-                ${(o.type === 'delivery' && o.status === 'ready') ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="bumpGps('${o.id}')">🛵 Advance Rider GPS</button>` : ''}
-                ${o.status === 'received' ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="cancelOrd('${o.id}')">Cancel order</button>` : ''}
+                ${(o.status === 'received' || o.status === 'preparing' || o.status === 'ready') ? `<button type="button" class="ghost-btn" style="flex:1;" onclick="cancelOrd('${o.id}')">Cancel order</button>` : ''}
               </div>
             </div>
           </div>
         `;
       }).join('');
+
+      pager.innerHTML = `<div class="card-box" style="text-align:center; padding:8px 10px;">
+        <div style="display:flex; justify-content:center; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="ghost-btn" style="padding:4px 9px; font-size:11.5px;" ${orderPage <= 1 ? 'disabled' : `onclick="setOrderPage(${orderPage - 1})"`}>‹ Prev</button>
+          <span style="font-size:12px; font-weight:700;">Page ${orderPage} of ${totalPages}</span>
+          <button type="button" class="ghost-btn" style="padding:4px 9px; font-size:11.5px;" ${orderPage >= totalPages ? 'disabled' : `onclick="setOrderPage(${orderPage + 1})"`}>Next ›</button>
+        </div>
+        <div class="muted-text" style="font-size:11px; margin-top:4px;">Showing ${start + 1}–${start + paged.length} of ${filtered.length} orders (10 per page)</div>
+      </div>`;
     }
 
     CafeDemo.onUpdate(renderOrders);

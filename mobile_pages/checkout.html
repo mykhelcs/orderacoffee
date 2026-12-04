@@ -70,8 +70,7 @@
           </div>
 
           <div id="toGoOptions">
-            <div style="font-size:12px; font-weight:700; color:var(--mute); margin-bottom:6px;">Pickup Time</div>
-            <div style="display:flex; flex-wrap:wrap; gap:6px;" id="pickupSlotChips"></div>
+            <div class="muted-text" style="font-size:12px; font-weight:600;">We’ll start brewing right away for counter pickup.</div>
           </div>
 
           <div id="dineInOptions" style="display:none;">
@@ -190,13 +189,11 @@
   <script src="demo-store.js"></script>
   <script src="shared.js"></script>
   <script>
-    const PICKUP_SLOTS = ['ASAP (10–15 mins)', 'In 20 mins', 'In 30 mins', 'In 45 mins'];
     const TABLE_OPTIONS = ['Open Seating', 'Table 1', 'Table 2', 'Table 3', 'Table 4', 'Table 5', 'Table 6', 'Bar Counter', 'Al Fresco'];
     const SERVEWARE_OPTIONS = ['For Here (Mug / Glass)', 'To-Go Cup'];
 
     let orderType = 'delivery';
     let pickupSubChoice = 'To-Go';
-    let selectedPickupSlot = PICKUP_SLOTS[0];
     let selectedTable = TABLE_OPTIONS[0];
     let selectedServeware = SERVEWARE_OPTIONS[0];
     let selectedBranch = CafeDemo.BRANCHES[0];
@@ -224,11 +221,6 @@
       selectedPayment = 'Stripe';
       renderCheckoutSections();
       renderSummary();
-    }
-
-    function pickPickupSlot(slot) {
-      selectedPickupSlot = slot;
-      renderInStoreControls();
     }
 
     function pickServeware(opt) {
@@ -328,10 +320,6 @@
       document.getElementById('toGoOptions').style.display = isDineIn ? 'none' : 'block';
       document.getElementById('dineInOptions').style.display = isDineIn ? 'block' : 'none';
 
-      document.getElementById('pickupSlotChips').innerHTML = PICKUP_SLOTS.map(slot => `
-        <button type="button" class="cat-chip ${slot === selectedPickupSlot ? 'active' : ''}" style="padding:5px 10px; font-size:11.5px;" onclick="pickPickupSlot('${slot}')">${slot}</button>
-      `).join('');
-
       const orders = (currentState && currentState.orders) || [];
       document.getElementById('tableSelect').innerHTML = TABLE_OPTIONS.map(t => {
         const occ = CafeDemo.isTableOccupied(orders, selectedBranch.id, t);
@@ -426,7 +414,7 @@
         branchId: selectedBranch.id,
         branchName: selectedBranch.name,
         address: orderType === 'delivery' ? ((document.getElementById('addressInput').value || '').trim() || 'BGC, Taguig') : null,
-        pickupTime: orderType === 'pickup' ? selectedPickupSlot : null,
+        pickupTime: null,
         tableNo: orderType === 'dineIn' ? selectedTable : null,
         serveware: orderType === 'dineIn' ? selectedServeware : null,
         tableReleased: false,
@@ -486,13 +474,8 @@
 
       const btn = document.getElementById('placeOrderBtn');
       const lbl = document.getElementById('placeOrderLabel');
-      if (!storeOpen) {
-        btn.classList.add('disabled');
-        lbl.textContent = 'Store Paused';
-      } else {
-        btn.classList.remove('disabled');
-        lbl.textContent = 'Place order';
-      }
+      btn.classList.remove('disabled');
+      lbl.textContent = 'Place order';
 
       renderGpsBanner();
       renderCallArrivalCard();
