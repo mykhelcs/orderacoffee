@@ -153,10 +153,10 @@ class NotificationRepository {
       suffix: idSuffix,
     );
     if (_dispatchedEventIds.contains(docId)) return;
-    _dispatchedEventIds.add(docId);
 
     final col = _notifCol;
     if (col == null) {
+      _dispatchedEventIds.add(docId);
       if (_localNotifications.containsKey(docId)) return;
       _localNotifications[docId] = notification.copyWith(
         id: docId,
@@ -175,12 +175,14 @@ class NotificationRepository {
 
     try {
       await col.doc(docId).set(payload);
+      _dispatchedEventIds.add(docId);
       unawaited(_forwardToExternalPushRelay(notification, docId));
     } on FirebaseException catch (e) {
-      if (e.code == 'already-exists' || e.code == 'permission-denied') {
+      if (e.code == 'already-exists') {
+        _dispatchedEventIds.add(docId);
         return;
       }
-      debugPrint('[Notifications] Failed creating notification $docId: $e');
+      debugPrint('[Notifications] Failed creating notification $docId (${e.code}): ${e.message}');
     } catch (e) {
       debugPrint('[Notifications] Failed creating notification $docId: $e');
     }
@@ -728,7 +730,8 @@ class NotificationRepository {
                         snap.docs.map(AppNotification.fromFirestore).toList();
                     emit();
                   },
-                  onError: (_) {
+                  onError: (e) {
+                    debugPrint('[Notifications] Stream error for target $target: $e');
                     emittedTargets.add(target);
                     latestByTarget[target] = const [];
                     emit();

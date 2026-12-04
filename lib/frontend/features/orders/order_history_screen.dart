@@ -13,7 +13,7 @@ import '../cart/cart_provider.dart';
 import '../menu/menu_provider.dart';
 import 'orders_provider.dart';
 
-enum _OrderListFilter { all, active, past, cancelled }
+enum _OrderListFilter { all, active, completed, cancelled }
 
 class OrderHistoryScreen extends ConsumerStatefulWidget {
   const OrderHistoryScreen({super.key});
@@ -27,7 +27,7 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
 
   _OrderListFilter _filter = _OrderListFilter.all;
   bool _showAllActive = false;
-  bool _showAllPast = false;
+  bool _showAllCompleted = false;
 
   List<Order> _sortedNewestFirst(List<Order> source) {
     final copy = [...source];
@@ -147,8 +147,8 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
         activeOrders.length + completedOrders.length + cancelledOrders.length;
     final showActive =
         _filter == _OrderListFilter.all || _filter == _OrderListFilter.active;
-    final showPast =
-        _filter == _OrderListFilter.all || _filter == _OrderListFilter.past;
+    final showCompleted = _filter == _OrderListFilter.all ||
+        _filter == _OrderListFilter.completed;
     final showCancelled = _filter == _OrderListFilter.all ||
         _filter == _OrderListFilter.cancelled;
 
@@ -195,8 +195,8 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
               'Active (${activeOrders.length})',
             ),
             buildFilterChip(
-              _OrderListFilter.past,
-              'Past (${completedOrders.length})',
+              _OrderListFilter.completed,
+              'Completed (${completedOrders.length})',
             ),
             buildFilterChip(
               _OrderListFilter.cancelled,
@@ -230,25 +230,26 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
             ),
           ),
         ],
-        if (showPast && completedOrders.isNotEmpty) ...[
+        if (showCompleted && completedOrders.isNotEmpty) ...[
           ..._buildOrderSection(
-            title: 'Order History (${completedOrders.length})',
+            title: 'Completed Orders (${completedOrders.length})',
             orders: completedOrders,
             menuItems: menuItems,
-            showAll: _showAllPast,
-            onToggleShowAll: () => setState(() => _showAllPast = !_showAllPast),
+            showAll: _showAllCompleted,
+            onToggleShowAll: () =>
+                setState(() => _showAllCompleted = !_showAllCompleted),
             inkCol: inkCol,
             muteCol: muteCol,
             cardBg: cardBg,
           ),
           const SizedBox(height: 10),
-        ] else if (_filter == _OrderListFilter.past &&
+        ] else if (_filter == _OrderListFilter.completed &&
             completedOrders.isEmpty) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
-                'No past orders yet.',
+                'No completed orders yet.',
                 style: GoogleFonts.figtree(fontSize: 14, color: muteCol),
               ),
             ),
@@ -259,8 +260,9 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
             title: 'Cancelled Orders (${cancelledOrders.length})',
             orders: cancelledOrders,
             menuItems: menuItems,
-            showAll: _showAllPast,
-            onToggleShowAll: () => setState(() => _showAllPast = !_showAllPast),
+            showAll: _showAllCompleted,
+            onToggleShowAll: () =>
+                setState(() => _showAllCompleted = !_showAllCompleted),
             inkCol: inkCol,
             muteCol: muteCol,
             cardBg: cardBg,
@@ -310,7 +312,9 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
         return OrderCard(
           order: order,
           onTap: () => context.go('/order-receipt/${order.id}'),
-          onTrack: () => context.go('/order/${order.id}'),
+          onTrack: order.type == OrderType.pickup
+              ? null
+              : () => context.go('/order/${order.id}'),
           onReorder: () => _handleReorder(order, menuItems),
         );
       }),

@@ -99,10 +99,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Filter chips exist
+    // Filter chips exist ('Completed' replaces 'Past')
     expect(find.text('All (3)'), findsOneWidget);
     expect(find.text('Active (2)'), findsOneWidget);
-    expect(find.text('Past (1)'), findsOneWidget);
+    expect(find.text('Completed (1)'), findsOneWidget);
+    expect(find.text('Past (1)'), findsNothing);
+
+    // Pickup active order must NOT show Track button; only active Delivery shows Track
+    expect(find.text('Track'), findsOneWidget);
 
     // All 3 orders displayed cleanly as OrderCards (newest active first)
     final cards = tester.widgetList<OrderCard>(find.byType(OrderCard)).toList();
@@ -117,8 +121,8 @@ void main() {
     expect(titleText.style?.fontFamily, isNot(equals(idText.style?.fontFamily)));
     expect(titleText.style?.fontSize, greaterThan(idText.style?.fontSize ?? 0));
 
-    // Switch filter to Past (1)
-    await tester.tap(find.text('Past (1)'));
+    // Switch filter to Completed (1)
+    await tester.tap(find.text('Completed (1)'));
     await tester.pumpAndSettle();
     expect(find.byType(OrderCard), findsOneWidget);
     expect(find.text('Caffe Mocha'), findsOneWidget);

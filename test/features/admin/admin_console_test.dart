@@ -121,7 +121,8 @@ void main() {
 
       // Top Admin Header
       expect(find.text('ADMIN CONSOLE'), findsOneWidget);
-      expect(find.text('Open'), findsOneWidget);
+      expect(find.text('Open'), findsNothing);
+      expect(find.text('Paused'), findsNothing);
 
       // 4 Segmented Tabs
       expect(find.text('Orders'), findsOneWidget);
@@ -491,6 +492,106 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Mark Payment Paid'), findsOneWidget);
       expect(find.text('Mark Payment as Paid'), findsNothing);
+    });
+
+    testWidgets('Orders tab paginates with 10 orders per page and switches pages cleanly', (tester) async {
+      final manyOrders = List.generate(
+        15,
+        (i) => Order(
+          id: 'ORD-PAGE-${i + 1}',
+          userId: 'cust_$i',
+          userName: 'Customer ${(i + 1).toString().padLeft(2, '0')}',
+          items: const [
+            OrderItem(
+              itemId: 'latte',
+              name: 'Latte',
+              unitPrice: 130,
+              qty: 1,
+            ),
+          ],
+          total: 130,
+          type: OrderType.pickup,
+          status: OrderStatus.received,
+          payment: PaymentMethod.cash,
+          paymentStatus: PaymentStatus.paid,
+          createdAt: DateTime(2026, 12, 4, 12, i),
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            menuStreamProvider.overrideWith((_) => Stream.value(testMenuItems)),
+            allMenuStreamProvider.overrideWith((_) => Stream.value(testMenuItems)),
+            liveQueueStreamProvider.overrideWith((_) => Stream.value(manyOrders)),
+            allOrdersStreamProvider.overrideWith((_) => Stream.value(manyOrders)),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: AdminScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Page 1 shows first 10 orders and hides order #11+
+      expect(find.text('Customer 01'), findsOneWidget);
+      expect(find.text('Customer 11'), findsNothing);
+      expect(find.text('Showing 1–10 of 15 orders'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('admin_orders_page_next')));
+      await tester.tap(find.byKey(const Key('admin_orders_page_next')));
+      await tester.pumpAndSettle();
+
+      // Page 2 shows orders #11-#15
+      expect(find.text('Customer 01'), findsNothing);
+      expect(find.text('Customer 11'), findsOneWidget);
+      expect(find.text('Showing 11–15 of 15 orders'), findsOneWidget);
+    });
+
+    testWidgets('AdminScreen renders without overflow on compact 320x640 viewport at 1.25x text scale', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            menuStreamProvider.overrideWith((_) => Stream.value(testMenuItems)),
+            allMenuStreamProvider.overrideWith((_) => Stream.value(testMenuItems)),
+            liveQueueStreamProvider.overrideWith((_) => Stream.value(testOrders)),
+            allOrdersStreamProvider.overrideWith((_) => Stream.value(testOrders)),
+            allUsersStreamProvider.overrideWith((_) => Stream.value(const [
+                  UserProfile(
+                    uid: 'u1',
+                    name: 'Very Long Customer Directory Name Example',
+                    email: 'verylongcustomeremail@cafego.ph',
+                    phone: '+63 917 111 2222',
+                    role: 'customer',
+                  ),
+                ])),
+          ],
+          child: const MediaQuery(
+            data: MediaQueryData(
+              size: Size(320, 640),
+              textScaler: TextScaler.linear(1.25),
+            ),
+            child: MaterialApp(home: AdminScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Catalog'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Staff/Users'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }

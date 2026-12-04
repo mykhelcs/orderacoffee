@@ -248,14 +248,9 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       function canReadNotification() {
         return isSignedIn() && (
-          (resource.data.recipientTarget == request.auth.uid &&
-           resource.data.recipientId == request.auth.uid) ||
-          (isStaff() &&
-           resource.data.recipientTarget == 'role:staff' &&
-           resource.data.recipientRole == 'staff') ||
-          (isAdmin() &&
-           resource.data.recipientTarget == 'role:admin' &&
-           resource.data.recipientRole == 'admin')
+          resource.data.recipientTarget == request.auth.uid ||
+          (isStaff() && resource.data.recipientTarget == 'role:staff') ||
+          (isAdmin() && resource.data.recipientTarget == 'role:admin')
         );
       }
 

@@ -12,17 +12,88 @@ import 'package:orderacoffee/frontend/services/stripe_payment_bridge.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'brand_button.dart';
 
-/// Validates that required Card inputs are non-empty before sandbox authorization.
+/// Formats card expiry digits strictly into `MM/YY` (numeric only).
+class _CardExpiryInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final clamped = digits.length > 4 ? digits.substring(0, 4) : digits;
+    final formatted = clamped.length > 2
+        ? '${clamped.substring(0, 2)}/${clamped.substring(2)}'
+        : clamped;
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+bool _passesLuhn(String digits) {
+  var sum = 0;
+  var alt = false;
+  for (var i = digits.length - 1; i >= 0; i--) {
+    var n = int.parse(digits[i]);
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 == 0;
+}
+
+/// Validates Cardholder Name as an alphabetical string and Card Number, Expiry,
+/// and CVC as valid integer numeric inputs before sandbox authorization.
 String? validateOnlineCardFields({
   required String holderName,
   required String cardNumber,
   required String expiry,
   required String cvc,
 }) {
-  if (holderName.trim().isEmpty) return 'Enter cardholder name.';
-  if (cardNumber.trim().isEmpty) return 'Enter card number.';
-  if (expiry.trim().isEmpty) return 'Enter card expiry (MM/YY).';
-  if (cvc.trim().isEmpty) return 'Enter CVC security code.';
+  final cleanName = holderName.trim();
+  if (cleanName.isEmpty) return 'Enter cardholder name.';
+  if (!RegExp(r"^[a-zA-Z][a-zA-Z\s.\-']+$").hasMatch(cleanName)) {
+    return 'Cardholder name must contain letters only (no numbers).';
+  }
+
+  final rawNumber = cardNumber.trim();
+  if (rawNumber.isEmpty) return 'Enter card number.';
+  final compactNumber = rawNumber.replaceAll(' ', '');
+  if (!RegExp(r'^\d+$').hasMatch(compactNumber)) {
+    return 'Card number must contain numbers only.';
+  }
+  if (compactNumber.length < 13 || compactNumber.length > 19) {
+    return 'Card number must be 13 to 19 digits.';
+  }
+  if (!_passesLuhn(compactNumber)) {
+    return 'Enter a valid card number.';
+  }
+
+  final cleanExpiry = expiry.trim();
+  if (cleanExpiry.isEmpty) return 'Enter card expiry (MM/YY).';
+  final expMatch = RegExp(r'^(\d{2})/(\d{2})$').firstMatch(cleanExpiry);
+  if (expMatch == null) {
+    return 'Expiry must be numbers in MM/YY format.';
+  }
+  final month = int.parse(expMatch.group(1)!);
+  final year = 2000 + int.parse(expMatch.group(2)!);
+  if (month < 1 || month > 12) {
+    return 'Enter a valid expiry month (01–12).';
+  }
+  final now = DateTime.now();
+  if (year < now.year || (year == now.year && month < now.month)) {
+    return 'This card has expired.';
+  }
+
+  final cleanCvc = cvc.trim();
+  if (cleanCvc.isEmpty) return 'Enter CVC security code.';
+  if (!RegExp(r'^\d{3,4}$').hasMatch(cleanCvc)) {
+    return 'CVC must be 3 or 4 numeric digits.';
+  }
   return null;
 }
 
@@ -175,44 +246,52 @@ class _OnlinePaymentSheetBodyState
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.ok.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          _methodIcon,
-                          color: AppColors.ok,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${widget.paymentMethod.label} Payment',
-                            style: GoogleFonts.figtree(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: inkCol,
-                            ),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppColors.ok.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          Text(
-                            _useLiveStripeGateway
-                                ? 'Secure Card Checkout (Test Mode)'
-                                : 'Sandbox Gateway (Test Mode)',
-                            style: GoogleFonts.figtree(
-                              fontSize: 11.5,
-                              color: muteCol,
-                            ),
+                          child: Icon(
+                            _methodIcon,
+                            color: AppColors.ok,
+                            size: 20,
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${widget.paymentMethod.label} Payment',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: inkCol,
+                                ),
+                              ),
+                              Text(
+                                _useLiveStripeGateway
+                                    ? 'Secure Card Checkout (Test Mode)'
+                                    : 'Sandbox Gateway (Test Mode)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 11.5,
+                                  color: muteCol,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   IconButton(
                     tooltip: 'Cancel Payment',
@@ -359,6 +438,11 @@ class _OnlinePaymentSheetBodyState
               ] else if (_isCard) ...[
                 TextField(
                   controller: _cardNameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  keyboardType: TextInputType.name,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r"[a-zA-Z\s.\-']")),
+                  ],
                   decoration: const InputDecoration(
                     labelText: 'Cardholder Name',
                     prefixIcon: Icon(Icons.person_outline_rounded),
@@ -368,6 +452,10 @@ class _OnlinePaymentSheetBodyState
                 TextField(
                   controller: _cardNumCtrl,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(19),
+                  ],
                   decoration: const InputDecoration(
                     labelText: 'Card Number (Visa / Mastercard)',
                     hintText: '4242 •••• •••• 4242',
@@ -380,7 +468,8 @@ class _OnlinePaymentSheetBodyState
                     Expanded(
                       child: TextField(
                         controller: _cardExpCtrl,
-                        keyboardType: TextInputType.datetime,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [_CardExpiryInputFormatter()],
                         decoration: const InputDecoration(
                           labelText: 'MM/YY',
                           hintText: '12/28',
@@ -393,6 +482,10 @@ class _OnlinePaymentSheetBodyState
                         controller: _cardCvcCtrl,
                         keyboardType: TextInputType.number,
                         obscureText: true,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(4),
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'CVC',
                           hintText: '123',

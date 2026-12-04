@@ -18,8 +18,6 @@ final reportsRepositoryProvider = Provider<ReportsRepository>((ref) {
   return ReportsRepository();
 });
 
-final storeStatusProvider = StateProvider<bool>((ref) => true);
-
 final allUsersStreamProvider = StreamProvider<List<UserProfile>>((ref) {
   return ref.watch(userRepositoryProvider).watchAllUsers();
 });
@@ -209,10 +207,6 @@ class AdminNotifier {
   Future<void> updateUserRole(String uid, String newRole) async {
     await _ref.read(userRepositoryProvider).updateRole(uid, newRole);
     _ref.invalidate(allUsersStreamProvider);
-  }
-
-  void toggleStoreStatus(bool isOpen) {
-    _ref.read(storeStatusProvider.notifier).state = isOpen;
   }
 }
 

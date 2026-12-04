@@ -77,9 +77,12 @@ class MainShell extends ConsumerWidget {
           children: [
             // Top Header: Logo + Theme toggle pill
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   const AppLogo(showSubtitle: false),
                   Row(
@@ -240,13 +243,17 @@ class _NavBarItem extends StatelessWidget {
                   children: [
                     Icon(icon, color: color, size: 22),
                     const SizedBox(height: 2),
-                    Text(
-                      label,
-                      style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w400,
-                        color: color,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight:
+                              isSelected ? FontWeight.w600 : FontWeight.w400,
+                          color: color,
+                        ),
                       ),
                     ),
                   ],

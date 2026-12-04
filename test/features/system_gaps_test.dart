@@ -11,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:orderacoffee/backend/models/app_notification.dart';
+import 'package:orderacoffee/backend/models/cart_line.dart';
+import 'package:orderacoffee/backend/models/menu_item.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/backend/repositories/auth_repository.dart';
@@ -24,11 +26,17 @@ import 'package:orderacoffee/backend/services/receipt_email_service.dart';
 import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/core/errors/failures.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
+import 'package:orderacoffee/frontend/features/cart/cart_provider.dart';
+import 'package:orderacoffee/frontend/features/checkout/checkout_screen.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
+import 'package:orderacoffee/frontend/features/notifications/notifications_provider.dart';
+import 'package:orderacoffee/frontend/features/orders/order_tracking_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
 import 'package:orderacoffee/frontend/features/staff/staff_screen.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
+import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
 import 'package:orderacoffee/frontend/widgets/main_shell.dart';
+import 'package:orderacoffee/frontend/widgets/stripe_payment_sheet.dart';
 
 class _FakeAuthNotifier extends StateNotifier<AuthState>
     implements AuthNotifier {
@@ -397,6 +405,189 @@ void main() {
       releaseAdvance.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
+    });
+
+    testWidgets('Pickup checkout omits Pickup Time choices and Pickup order view removes map and Track title', (tester) async {
+      final cartNotifier = CartNotifier();
+      cartNotifier.addLine(
+        const MenuItem(
+          id: 'latte',
+          name: 'Latte',
+          category: 'Hot Coffee',
+          description: 'Espresso with steamed milk.',
+          basePrice: 130,
+        ),
+        const CartCustomizations(),
+        1,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((_) => _FakeAuthNotifier(const UserProfile(
+                  uid: 'cust_pickup',
+                  name: 'Marco',
+                  email: 'marco@cafego.ph',
+                  phone: '+63 917 111 2222',
+                  role: 'customer',
+                ))),
+            cartProvider.overrideWith((_) => cartNotifier),
+            allOrdersStreamProvider.overrideWith((_) => Stream.value(const [])),
+          ],
+          child: const MaterialApp(home: CheckoutScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Pickup'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pickup Time'), findsNothing);
+      expect(find.text('ASAP (10–15 mins)'), findsNothing);
+      expect(find.text('In 20 mins'), findsNothing);
+
+      // Pickup order detail page shows Claim Code / Pickup Order and omits LiveOrderMap
+      const pickupOrder = Order(
+        id: 'ORD-PK-100',
+        userId: 'cust_pickup',
+        userName: 'Marco',
+        items: [OrderItem(itemId: 'latte', name: 'Latte', qty: 1, unitPrice: 130)],
+        total: 130,
+        type: OrderType.pickup,
+        branchName: 'CafeGO Cebu IT Park',
+        payment: PaymentMethod.cash,
+        paymentStatus: PaymentStatus.paid,
+        status: OrderStatus.preparing,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const Key('pickup_order_detail_scope'),
+          overrides: [
+            singleOrderStreamProvider('ORD-PK-100')
+                .overrideWith((_) => Stream.value(pickupOrder)),
+          ],
+          child: const MaterialApp(
+            home: OrderTrackingScreen(orderId: 'ORD-PK-100'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LiveOrderMap), findsNothing);
+      expect(find.text('Order Tracking'), findsNothing);
+      expect(find.text('Pickup Order'), findsWidgets);
+    });
+
+    test('Card validation enforces String letters for holder name and integer digits/Luhn/expiry/CVC for numeric fields', () {
+      expect(
+        validateOnlineCardFields(
+          holderName: 'Marco 123',
+          cardNumber: '4242424242424242',
+          expiry: '12/28',
+          cvc: '123',
+        ),
+        isNotNull,
+      );
+      expect(
+        validateOnlineCardFields(
+          holderName: 'Marco Santos',
+          cardNumber: '4242abcd42424242',
+          expiry: '12/28',
+          cvc: '123',
+        ),
+        isNotNull,
+      );
+      expect(
+        validateOnlineCardFields(
+          holderName: 'Marco Santos',
+          cardNumber: '4242424242424243', // invalid Luhn
+          expiry: '12/28',
+          cvc: '123',
+        ),
+        isNotNull,
+      );
+      expect(
+        validateOnlineCardFields(
+          holderName: 'Marco Santos',
+          cardNumber: '4242424242424242',
+          expiry: '13/28', // invalid month
+          cvc: '123',
+        ),
+        isNotNull,
+      );
+      expect(
+        validateOnlineCardFields(
+          holderName: 'Marco Santos',
+          cardNumber: '4242424242424242',
+          expiry: '12/28',
+          cvc: '12', // too short
+        ),
+        isNotNull,
+      );
+      expect(
+        validateOnlineCardFields(
+          holderName: 'Marco Santos',
+          cardNumber: '4242424242424242',
+          expiry: '12/28',
+          cvc: '123',
+        ),
+        isNull,
+      );
+    });
+
+    testWidgets('Foreground notification watcher shows SnackBar banner when customer order is cancelled', (tester) async {
+      final controller = StreamController<List<AppNotification>>.broadcast();
+      addTearDown(controller.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((_) => _FakeAuthNotifier(const UserProfile(
+                  uid: 'cust_notif_fg',
+                  name: 'Marco',
+                  email: 'marco@cafego.ph',
+                  phone: '+63 917 111 2222',
+                  role: 'customer',
+                ))),
+            notificationsStreamProvider.overrideWith((_) => controller.stream),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(localNotificationWatcherProvider);
+              return MaterialApp(
+                scaffoldMessengerKey: foregroundNotificationMessengerKey,
+                home: const Scaffold(body: SizedBox()),
+              );
+            },
+          ),
+        ),
+      );
+
+      // Initial empty snapshot seeds state
+      controller.add(const []);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Incoming cancellation notification from Staff/Admin
+      controller.add([
+        AppNotification(
+          id: 'notif_cancel_fg_1',
+          recipientId: 'cust_notif_fg',
+          recipientRole: 'customer',
+          recipientTarget: 'cust_notif_fg',
+          orderId: 'ORD-CANC-99',
+          type: NotificationEventType.orderCancelled,
+          title: 'Order #BB0099 Cancelled',
+          message: 'Cancelled by Staff. Reason: Out of stock',
+          isRead: false,
+          createdAt: DateTime.now(),
+        ),
+      ]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Order #BB0099 Cancelled'), findsOneWidget);
     });
   });
 }

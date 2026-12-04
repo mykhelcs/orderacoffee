@@ -125,6 +125,7 @@ class _CafeGoAppState extends ConsumerState<CafeGoApp> {
     return MaterialApp.router(
       title: 'CafeGO',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: foregroundNotificationMessengerKey,
       theme: appLightTheme,
       darkTheme: appDarkTheme,
       themeMode: themeMode,

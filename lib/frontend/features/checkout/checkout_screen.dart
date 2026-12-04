@@ -32,13 +32,6 @@ class CheckoutScreen extends ConsumerStatefulWidget {
 }
 
 class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
-  static const List<String> _pickupSlots = [
-    'ASAP (10–15 mins)',
-    'In 20 mins',
-    'In 30 mins',
-    'In 45 mins',
-  ];
-
   static const List<String> _tableOptions = [
     'Open Seating',
     'Table 1',
@@ -66,7 +59,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   PaymentMethod? _selectedPayment;
   CafeBranch _selectedBranch = kCafeBranches.first;
   LatLng _deliveryCoords = LocationService.defaultCustomerCoordinates;
-  String _selectedPickupTime = 'ASAP (10–15 mins)';
   String _selectedTable = 'Open Seating';
   String _selectedServeware = 'For Here (Mug / Glass)';
   bool _applyLoyaltyDiscount = false;
@@ -710,8 +702,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         deliveryLng: _selectedType == OrderType.delivery
             ? _deliveryCoords.longitude
             : null,
-        pickupTime:
-            _selectedType == OrderType.pickup ? _selectedPickupTime : null,
+        pickupTime: null,
         serveware:
             _selectedType == OrderType.dineIn ? _selectedServeware : null,
       );
@@ -1025,41 +1016,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    if (_selectedType == OrderType.pickup) ...[
-                      Text(
-                        'Pickup Time',
-                        style: GoogleFonts.figtree(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: muteCol,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: _pickupSlots.map((slot) {
-                          final isSel = _selectedPickupTime == slot;
-                          return ChoiceChip(
-                            label: Text(
-                              slot,
-                              style: GoogleFonts.figtree(
-                                fontSize: 12,
-                                fontWeight:
-                                    isSel ? FontWeight.w700 : FontWeight.w500,
-                                color: isSel ? cardBg : inkCol,
-                              ),
-                            ),
-                            selected: isSel,
-                            selectedColor: inkCol,
-                            backgroundColor: cardBg,
-                            onSelected: (_) =>
-                                setState(() => _selectedPickupTime = slot),
-                          );
-                        }).toList(),
-                      ),
-                    ] else ...[
+                    if (_selectedType == OrderType.dineIn) ...[
+                      const SizedBox(height: 12),
                       Text(
                         'Table Seating',
                         style: GoogleFonts.figtree(

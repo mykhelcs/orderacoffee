@@ -1,9 +1,14 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:orderacoffee/backend/models/app_notification.dart';
 import 'package:orderacoffee/backend/repositories/notification_repository.dart';
 import 'package:orderacoffee/backend/services/notification_service.dart';
 import '../auth/auth_provider.dart';
+
+/// Shared messenger key so live foreground notification alerts appear across Web and Mobile.
+final GlobalKey<ScaffoldMessengerState> foregroundNotificationMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
   return NotificationRepository(
@@ -27,8 +32,8 @@ final unreadNotificationCountProvider = Provider<int>((ref) {
   return items.where((n) => !n.isRead).length;
 });
 
-/// Watches new unread Firestore notifications while the app is running and triggers
-/// a local OS notification once per notification ID via `flutter_local_notifications`.
+/// Watches new unread Firestore notifications while the app is running and shows
+/// a foreground in-app banner plus an OS local notification (on mobile).
 final localNotificationWatcherProvider = Provider<void>((ref) {
   final shownIds = <String>{};
   var seededInitial = false;
@@ -58,6 +63,51 @@ final localNotificationWatcherProvider = Provider<void>((ref) {
       for (final n in list) {
         if (!n.isRead && !shownIds.contains(n.id)) {
           shownIds.add(n.id);
+
+          final messenger = foregroundNotificationMessengerKey.currentState;
+          if (messenger != null) {
+            final isCancelOrFail =
+                n.type == NotificationEventType.orderCancelled ||
+                n.type == NotificationEventType.paymentFailed ||
+                n.type == NotificationEventType.refundFailed;
+            messenger
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  behavior: SnackBarBehavior.floating,
+                  backgroundColor:
+                      isCancelOrFail ? Colors.redAccent.shade700 : null,
+                  duration: const Duration(seconds: 5),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        n.title,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      if (n.message.isNotEmpty)
+                        Text(
+                          n.message,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                  action: n.orderId.isNotEmpty
+                      ? SnackBarAction(
+                          label: 'View',
+                          textColor: Colors.white,
+                          onPressed: () {
+                            NotificationService.onNotificationTapHandler
+                                ?.call(n.orderId);
+                          },
+                        )
+                      : null,
+                ),
+              );
+          }
+
           if (kIsWeb) continue;
           try {
             NotificationService.showLocalNotification(

@@ -33,7 +33,10 @@ class AdminScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminScreenState extends ConsumerState<AdminScreen> {
+  static const int _kOrdersPageSize = 10;
+
   int _selectedTabIndex = 0;
+  int _orderPage = 1;
   String _orderStatusFilter = 'All';
   String _menuCatFilter = 'All';
   final _orderSearchController = TextEditingController();
@@ -389,7 +392,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
     final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
 
-    final isStoreOpen = ref.watch(storeStatusProvider);
     final queue = ref.watch(liveQueueStreamProvider).valueOrNull ?? [];
 
     return Scaffold(
@@ -452,99 +454,97 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             // ── Top Admin Header ──
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: cardBg,
                 border: Border(bottom: BorderSide(color: lineCol)),
               ),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  const AppLogo(fontSize: 16),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD4A373).withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFD4A373).withValues(alpha: 0.5)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.shield_rounded, size: 12, color: Color(0xFFD4A373)),
-                        const SizedBox(width: 4),
-                        Text(
-                          'ADMIN CONSOLE',
-                          style: GoogleFonts.figtree(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                            color: const Color(0xFFD4A373),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const AppLogo(fontSize: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD4A373).withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFD4A373).withValues(alpha: 0.5),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Store Open / Paused pill
-                  InkWell(
-                    onTap: () {
-                      ref.read(adminProvider).toggleStoreStatus(!isStoreOpen);
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isStoreOpen
-                            ? Colors.green.withValues(alpha: 0.12)
-                            : Colors.red.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isStoreOpen ? Colors.green : Colors.redAccent,
-                          width: 0.8,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.shield_rounded,
+                              size: 12,
+                              color: Color(0xFFD4A373),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'ADMIN CONSOLE',
+                              style: GoogleFonts.figtree(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                                color: const Color(0xFFD4A373),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isStoreOpen ? Colors.green : Colors.redAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            isStoreOpen ? 'Open' : 'Paused',
-                            style: GoogleFonts.figtree(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: isStoreOpen ? Colors.green : Colors.redAccent,
-                            ),
-                          ),
-                        ],
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      NotificationBellButton(iconColor: inkCol),
+                      IconButton(
+                        tooltip: 'View Customer Menu',
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        padding: const EdgeInsets.all(6),
+                        icon: Icon(
+                          Icons.storefront_outlined,
+                          size: 20,
+                          color: inkCol,
+                        ),
+                        onPressed: () => context.go('/'),
                       ),
-                    ),
-                  ),
-                  const Spacer(),
-                  NotificationBellButton(iconColor: inkCol),
-                  // "Store View" button
-                  IconButton(
-                    tooltip: 'View Customer Menu',
-                    icon: Icon(Icons.storefront_outlined, size: 20, color: inkCol),
-                    onPressed: () => context.go('/'),
-                  ),
-                  // Sign Out
-                  IconButton(
-                    tooltip: 'Sign Out',
-                    icon: Icon(Icons.logout_rounded, size: 20, color: muteCol),
-                    onPressed: () async {
-                      await ref.read(authProvider.notifier).signOut();
-                      if (context.mounted) {
-                        context.go('/login');
-                      }
-                    },
+                      IconButton(
+                        tooltip: 'Sign Out',
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        padding: const EdgeInsets.all(6),
+                        icon: Icon(
+                          Icons.logout_rounded,
+                          size: 20,
+                          color: muteCol,
+                        ),
+                        onPressed: () async {
+                          await ref.read(authProvider.notifier).signOut();
+                          if (context.mounted) {
+                            context.go('/login');
+                          }
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -608,6 +608,17 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       'Cancelled',
     ];
 
+    final totalOrders = filteredOrders.length;
+    final totalPages = totalOrders == 0
+        ? 1
+        : (totalOrders / _kOrdersPageSize).ceil();
+    final effectivePage = _orderPage.clamp(1, totalPages);
+    final startIdx = (effectivePage - 1) * _kOrdersPageSize;
+    final endIdx = (startIdx + _kOrdersPageSize).clamp(0, totalOrders);
+    final pagedOrders = totalOrders == 0
+        ? const <Order>[]
+        : filteredOrders.sublist(startIdx, endIdx);
+
     return Column(
       children: [
         // Search & Filter header
@@ -615,7 +626,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: TextField(
             controller: _orderSearchController,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _orderPage = 1),
             decoration: InputDecoration(
               hintText: 'Search orders by ID or customer name...',
               prefixIcon: const Icon(Icons.search, size: 20),
@@ -624,7 +635,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       icon: const Icon(Icons.clear, size: 18),
                       onPressed: () {
                         _orderSearchController.clear();
-                        setState(() {});
+                        setState(() => _orderPage = 1);
                       },
                     )
                   : null,
@@ -662,7 +673,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   label: Text('$st ($count)'),
                   selected: isSel,
                   onSelected: (selected) {
-                    setState(() => _orderStatusFilter = st);
+                    setState(() {
+                      _orderStatusFilter = st;
+                      _orderPage = 1;
+                    });
                   },
                   backgroundColor: cardBg,
                   selectedColor: brandCol.withValues(alpha: 0.18),
@@ -680,7 +694,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
         const SizedBox(height: 8),
 
-        // Orders List
+        // Orders List + Pagination
         Expanded(
           child: filteredOrders.isEmpty
               ? Center(
@@ -704,11 +718,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     ],
                   ),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  itemCount: filteredOrders.length,
-                  itemBuilder: (context, index) {
-                    final order = filteredOrders[index];
+              : Column(
+                  children: [
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        itemCount: pagedOrders.length,
+                        itemBuilder: (context, index) {
+                          final order = pagedOrders[index];
                     final nextStatus = order.nextWorkflowStatus;
 
                     return OrderCard(
@@ -812,6 +829,27 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     );
                   },
                 ),
+              ),
+              if (totalPages > 1)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  child: _AdminOrdersPaginationBar(
+                    currentPage: effectivePage,
+                    totalPages: totalPages,
+                    startDisplay: startIdx + 1,
+                    endDisplay: endIdx,
+                    totalOrders: totalOrders,
+                    cardBg: cardBg,
+                    lineCol: lineCol,
+                    inkCol: inkCol,
+                    muteCol: muteCol,
+                    brandCol: brandCol,
+                    onBrandCol: isDark ? AppColors.onBrandDark : Colors.white,
+                    onPageSelected: (page) => setState(() => _orderPage = page),
+                  ),
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -953,10 +991,166 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: lineCol),
                       ),
-                      child: Row(
-                        children: [
-                          // Item Thumbnail
-                          Container(
+                      child: LayoutBuilder(
+                        builder: (context, boxConstraints) {
+                          final isCompact = boxConstraints.maxWidth < 340;
+                          final itemDetails = Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.name,
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: inkCol,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (item.isHidden)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      margin: const EdgeInsets.only(left: 6),
+                                      decoration: BoxDecoration(
+                                        color: Colors.amber.withValues(alpha: 0.2),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        'Hidden',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.amber[800],
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${item.category} • ${peso(item.basePrice)}',
+                                style: GoogleFonts.figtree(fontSize: 13, color: muteCol),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Stock: ${item.stock}',
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: item.stock < 5 ? Colors.redAccent : brandCol,
+                                    ),
+                                  ),
+                                  if (item.stock < 5)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: Colors.redAccent.withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        'Low (<5)',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.redAccent,
+                                        ),
+                                      ),
+                                    ),
+                                  InkWell(
+                                    onTap: () async {
+                                      if (item.stock > 0) {
+                                        await ref.read(adminProvider).updateItemStock(item.id, item.stock - 1);
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: lineCol),
+                                      ),
+                                      child: Icon(Icons.remove, size: 12, color: muteCol),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: () async {
+                                      await ref.read(adminProvider).updateItemStock(item.id, item.stock + 1);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: lineCol),
+                                      ),
+                                      child: Icon(Icons.add, size: 12, color: muteCol),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+
+                          final actionsRow = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Edit product',
+                                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                                padding: const EdgeInsets.all(4),
+                                icon: Icon(Icons.edit_outlined, size: 18, color: muteCol),
+                                onPressed: () => _showMenuItemEditor(existing: item),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete product',
+                                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                                padding: const EdgeInsets.all(4),
+                                icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                                onPressed: () => _showDeleteConfirmDialog(item),
+                              ),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Switch.adaptive(
+                                    value: item.isAvailable,
+                                    activeTrackColor: AppColors.ok,
+                                    onChanged: (val) async {
+                                      await ref.read(adminProvider).toggleItemAvailability(item.id, val);
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              val ? '${item.name} is now Available' : '${item.name} marked as Sold Out',
+                                            ),
+                                            duration: const Duration(seconds: 1),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  Text(
+                                    item.isAvailable ? 'In Stock' : 'Sold Out',
+                                    style: GoogleFonts.figtree(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: item.isAvailable ? AppColors.ok : Colors.redAccent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+
+                          final thumb = Container(
                             width: 52,
                             height: 52,
                             decoration: BoxDecoration(
@@ -975,161 +1169,38 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                     ),
                                   )
                                 : Icon(Icons.coffee_rounded, size: 26, color: brandCol),
-                          ),
-                          const SizedBox(width: 14),
+                          );
 
-                          // Item Details
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          if (isCompact) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Expanded(
-                                      child: Text(
-                                        item.name,
-                                        style: GoogleFonts.figtree(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: inkCol,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    if (item.isHidden)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        margin: const EdgeInsets.only(left: 6),
-                                        decoration: BoxDecoration(
-                                          color: Colors.amber.withValues(alpha: 0.2),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          'Hidden',
-                                          style: GoogleFonts.figtree(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.amber[800],
-                                          ),
-                                        ),
-                                      ),
+                                    thumb,
+                                    const SizedBox(width: 12),
+                                    Expanded(child: itemDetails),
                                   ],
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${item.category} • ${peso(item.basePrice)}',
-                                  style: GoogleFonts.figtree(fontSize: 13, color: muteCol),
-                                ),
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    Text(
-                                      'Stock: ${item.stock}',
-                                      style: GoogleFonts.figtree(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: item.stock < 5 ? Colors.redAccent : brandCol,
-                                      ),
-                                    ),
-                                    if (item.stock < 5) ...[
-                                      const SizedBox(width: 5),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: Colors.redAccent.withValues(alpha: 0.15),
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          'Low (<5)',
-                                          style: GoogleFonts.figtree(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.redAccent,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(width: 8),
-                                    InkWell(
-                                      onTap: () async {
-                                        if (item.stock > 0) {
-                                          await ref.read(adminProvider).updateItemStock(item.id, item.stock - 1);
-                                        }
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.all(2),
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: lineCol),
-                                        ),
-                                        child: Icon(Icons.remove, size: 12, color: muteCol),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    InkWell(
-                                      onTap: () async {
-                                        await ref.read(adminProvider).updateItemStock(item.id, item.stock + 1);
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.all(2),
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: lineCol),
-                                        ),
-                                        child: Icon(Icons.add, size: 12, color: muteCol),
-                                      ),
-                                    ),
-                                  ],
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: actionsRow,
                                 ),
                               ],
-                            ),
-                          ),
+                            );
+                          }
 
-                          // Edit & Delete actions
-                          IconButton(
-                            tooltip: 'Edit product',
-                            icon: Icon(Icons.edit_outlined, size: 18, color: muteCol),
-                            onPressed: () => _showMenuItemEditor(existing: item),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete product',
-                            icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
-                            onPressed: () => _showDeleteConfirmDialog(item),
-                          ),
-
-                          // Availability Switch
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
+                          return Row(
                             children: [
-                              Switch.adaptive(
-                                value: item.isAvailable,
-                                activeTrackColor: AppColors.ok,
-                                onChanged: (val) async {
-                                  await ref.read(adminProvider).toggleItemAvailability(item.id, val);
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          val ? '${item.name} is now Available' : '${item.name} marked as Sold Out',
-                                        ),
-                                        duration: const Duration(seconds: 1),
-                                      ),
-                                    );
-                                  }
-                                },
-                              ),
-                              Text(
-                                item.isAvailable ? 'In Stock' : 'Sold Out',
-                                style: GoogleFonts.figtree(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: item.isAvailable ? AppColors.ok : Colors.redAccent,
-                                ),
-                              ),
+                              thumb,
+                              const SizedBox(width: 14),
+                              Expanded(child: itemDetails),
+                              actionsRow,
                             ],
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     );
                   },
@@ -1362,8 +1433,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
           children: [
             Text(
               'Accounts & Staff Directory',
@@ -1434,12 +1508,16 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              user.name,
-                              style: GoogleFonts.figtree(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: inkCol,
+                            Flexible(
+                              child: Text(
+                                user.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.figtree(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: inkCol,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1463,6 +1541,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                         const SizedBox(height: 2),
                         Text(
                           user.email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
                         ),
                         if (user.phone.isNotEmpty)
@@ -1538,15 +1618,17 @@ class _AdminTabPill extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Text(
-                label,
-                style: GoogleFonts.figtree(
-                  fontSize: 11,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected ? textColor : unselectedColor,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: GoogleFonts.figtree(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected ? textColor : unselectedColor,
+                  ),
+                  maxLines: 1,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -1597,12 +1679,16 @@ class _MetricCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            value,
-            style: GoogleFonts.playfairDisplay(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: inkCol,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: GoogleFonts.playfairDisplay(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: inkCol,
+              ),
             ),
           ),
           const SizedBox(height: 2),
@@ -1614,6 +1700,183 @@ class _MetricCard extends StatelessWidget {
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminOrdersPaginationBar extends StatelessWidget {
+  const _AdminOrdersPaginationBar({
+    required this.currentPage,
+    required this.totalPages,
+    required this.startDisplay,
+    required this.endDisplay,
+    required this.totalOrders,
+    required this.cardBg,
+    required this.lineCol,
+    required this.inkCol,
+    required this.muteCol,
+    required this.brandCol,
+    required this.onBrandCol,
+    required this.onPageSelected,
+  });
+
+  final int currentPage;
+  final int totalPages;
+  final int startDisplay;
+  final int endDisplay;
+  final int totalOrders;
+  final Color cardBg;
+  final Color lineCol;
+  final Color inkCol;
+  final Color muteCol;
+  final Color brandCol;
+  final Color onBrandCol;
+  final ValueChanged<int> onPageSelected;
+
+  List<int> _visiblePages() {
+    if (totalPages <= 5) {
+      return List.generate(totalPages, (i) => i + 1);
+    }
+    final pages = <int>{1, totalPages};
+    for (int p = currentPage - 1; p <= currentPage + 1; p++) {
+      if (p >= 1 && p <= totalPages) pages.add(p);
+    }
+    final sorted = pages.toList()..sort();
+    return sorted;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPrev = currentPage > 1;
+    final canNext = currentPage < totalPages;
+    final pages = _visiblePages();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: lineCol),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              InkWell(
+                key: const Key('admin_orders_page_prev'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: canPrev ? () => onPageSelected(currentPage - 1) : null,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: lineCol),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.chevron_left_rounded,
+                        size: 16,
+                        color: canPrev ? inkCol : muteCol.withValues(alpha: 0.45),
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        'Prev',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: canPrev ? inkCol : muteCol.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              for (int i = 0; i < pages.length; i++) ...[
+                if (i > 0 && pages[i] - pages[i - 1] > 1)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Text('…', style: GoogleFonts.figtree(color: muteCol)),
+                  ),
+                InkWell(
+                  key: Key('admin_orders_page_${pages[i]}'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: pages[i] == currentPage
+                      ? null
+                      : () => onPageSelected(pages[i]),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: pages[i] == currentPage ? brandCol : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: pages[i] == currentPage ? brandCol : lineCol,
+                      ),
+                    ),
+                    child: Text(
+                      '${pages[i]}',
+                      style: GoogleFonts.figtree(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: pages[i] == currentPage ? onBrandCol : inkCol,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              InkWell(
+                key: const Key('admin_orders_page_next'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: canNext ? () => onPageSelected(currentPage + 1) : null,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: lineCol),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Next',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: canNext ? inkCol : muteCol.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: canNext ? inkCol : muteCol.withValues(alpha: 0.45),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Showing $startDisplay–$endDisplay of $totalOrders orders',
+            style: GoogleFonts.figtree(
+              fontSize: 11.5,
+              color: muteCol,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),

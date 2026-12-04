@@ -348,84 +348,53 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                     )
                   : null);
 
-          return Stack(
-            children: [
-              // Full-Screen Map (Positioned.fill)
-              Positioned.fill(
-                child: LiveOrderMap(
-                  height: double.infinity,
-                  borderRadius: BorderRadius.zero,
-                  branchLocation: branchCoords,
-                  branchName:
-                      order.branchName ?? LocationService.defaultBranch.name,
-                  customerLocation: customerCoords,
-                  riderLocation: riderCoords,
-                  showRider: order.type == OrderType.delivery &&
-                      (order.status == OrderStatus.ready ||
-                          order.status == OrderStatus.outForDelivery ||
-                          order.riderLat != null),
-                ),
+          final isPickup = order.type == OrderType.pickup;
+
+          Widget buildOrderContent(
+            ScrollController? scrollController, {
+            required bool showDragHandle,
+          }) {
+            return SingleChildScrollView(
+              controller: scrollController,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 12,
               ),
-
-              // Draggable Bottom Sheet with Order Tracking Details
-              DraggableScrollableSheet(
-                initialChildSize: 0.42,
-                minChildSize: 0.15,
-                maxChildSize: 0.90,
-                builder: (context, scrollController) {
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: bgCanvas,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(28),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black
-                              .withValues(alpha: isDark ? 0.35 : 0.12),
-                          blurRadius: 18,
-                          offset: const Offset(0, -4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showDragHandle)
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 5,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: muteCol.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(99),
                         ),
-                      ],
+                      ),
                     ),
-                    child: SingleChildScrollView(
-                      controller: scrollController,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                        // Drag handle
-                        Center(
-                          child: Container(
-                            width: 44,
-                            height: 5,
-                            margin: const EdgeInsets.only(bottom: 14),
-                            decoration: BoxDecoration(
-                              color: muteCol.withValues(alpha: 0.3),
-                              borderRadius: BorderRadius.circular(99),
-                            ),
-                          ),
-                        ),
 
-                        // Order Number & Payment Status Row
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              _formatOrderCode(order.id),
-                              style: GoogleFonts.figtree(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: inkCol,
-                              ),
-                            ),
-                            _PaymentStatusBadge(order: order),
-                          ],
+                  // Order Number & Payment Status Row
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        _formatOrderCode(order.id),
+                        style: GoogleFonts.figtree(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: inkCol,
                         ),
-                        const SizedBox(height: 12),
+                      ),
+                      _PaymentStatusBadge(order: order),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
 
                         if (order.status == OrderStatus.cancelled) ...[
                           Container(
@@ -846,7 +815,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
                         Text(
                           order.type == OrderType.pickup
-                              ? 'Pickup Schedule'
+                              ? 'Pickup Order'
                               : order.type == OrderType.dineIn
                                   ? 'Dine-In Service'
                                   : 'Estimated Delivery',
@@ -859,7 +828,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                         const SizedBox(height: 2),
                         Text(
                           order.type == OrderType.pickup
-                              ? (order.pickupTime ?? 'ASAP (10–15 mins)')
+                              ? 'Counter Pickup'
                               : order.type == OrderType.dineIn
                                   ? (order.tableNo ?? 'Open Seating')
                                   : '15–20 mins',
@@ -1419,8 +1388,126 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                         const SizedBox(height: 28),
                       ],
                     ),
-                  ),
-                );
+                  );
+          }
+
+          final topHeader = ClipRect(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+              child: Container(
+                color: (isDark
+                        ? const Color(0xFF1E1919)
+                        : const Color(0xFFFAF7F2))
+                    .withValues(alpha: 0.9),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  MediaQuery.of(context).padding.top + 8,
+                  16,
+                  12,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        Icons.arrow_back_rounded,
+                        color: inkCol,
+                        size: 24,
+                      ),
+                      onPressed: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          context.go('/orders');
+                        }
+                      },
+                    ),
+                    Flexible(
+                      child: Text(
+                        isPickup ? 'Pickup Order' : 'Order Tracking',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.figtree(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: inkCol,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.more_vert_rounded,
+                        color: inkCol,
+                        size: 24,
+                      ),
+                      onPressed: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Order ref: ${order.id}')),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          if (isPickup) {
+            return Column(
+              children: [
+                topHeader,
+                Expanded(
+                  child: buildOrderContent(null, showDragHandle: false),
+                ),
+              ],
+            );
+          }
+
+          return Stack(
+            children: [
+              // Full-Screen Map (Delivery / Dine-In)
+              Positioned.fill(
+                child: LiveOrderMap(
+                  height: double.infinity,
+                  borderRadius: BorderRadius.zero,
+                  branchLocation: branchCoords,
+                  branchName:
+                      order.branchName ?? LocationService.defaultBranch.name,
+                  customerLocation: customerCoords,
+                  riderLocation: riderCoords,
+                  showRider: order.type == OrderType.delivery &&
+                      (order.status == OrderStatus.ready ||
+                          order.status == OrderStatus.outForDelivery ||
+                          order.riderLat != null),
+                ),
+              ),
+
+              // Draggable Bottom Sheet with Order Tracking Details
+              DraggableScrollableSheet(
+                initialChildSize: 0.42,
+                minChildSize: 0.15,
+                maxChildSize: 0.90,
+                builder: (context, scrollController) {
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: bgCanvas,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black
+                              .withValues(alpha: isDark ? 0.35 : 0.12),
+                          blurRadius: 18,
+                          offset: const Offset(0, -4),
+                        ),
+                      ],
+                    ),
+                    child: buildOrderContent(
+                      scrollController,
+                      showDragHandle: true,
+                    ),
+                  );
                 },
               ),
 
@@ -1429,63 +1516,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                 top: 0,
                 left: 0,
                 right: 0,
-                child: ClipRect(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                    child: Container(
-                      color: (isDark
-                              ? const Color(0xFF1E1919)
-                              : const Color(0xFFFAF7F2))
-                          .withValues(alpha: 0.8),
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        MediaQuery.of(context).padding.top + 8,
-                        16,
-                        12,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            icon: Icon(
-                              Icons.arrow_back_rounded,
-                              color: inkCol,
-                              size: 24,
-                            ),
-                            onPressed: () {
-                              if (Navigator.of(context).canPop()) {
-                                Navigator.of(context).pop();
-                              } else {
-                                context.go('/orders');
-                              }
-                            },
-                          ),
-                          Text(
-                            'Order Tracking',
-                            style: GoogleFonts.figtree(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: inkCol,
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(
-                              Icons.more_vert_rounded,
-                              color: inkCol,
-                              size: 24,
-                            ),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                    content: Text('Order ref: ${order.id}')),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                child: topHeader,
               ),
             ],
           );

@@ -86,8 +86,7 @@ class OrderCard extends StatelessWidget {
         order.address != null && order.address!.isNotEmpty
             ? 'Delivery • ${order.address}'
             : 'Delivery',
-      OrderType.pickup =>
-        'Pickup • ${order.pickupTime ?? 'ASAP'}',
+      OrderType.pickup => 'Pickup',
     };
 
     final nextLabel = _nextStatusValue();
@@ -367,48 +366,56 @@ class OrderCard extends StatelessWidget {
             const SizedBox(height: 12),
             Divider(height: 1, color: lineCol),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${order.payment.label} • ${order.paymentStatus.value.toUpperCase()}',
-                        style: GoogleFonts.figtree(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: order.paymentStatus == PaymentStatus.paid
-                              ? AppColors.ok
-                              : muteCol,
-                        ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${order.payment.label} • ${order.paymentStatus.value.toUpperCase()}',
+                      style: GoogleFonts.figtree(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: order.paymentStatus == PaymentStatus.paid
+                            ? AppColors.ok
+                            : muteCol,
                       ),
-                      Text(
-                        peso(order.total),
-                        style: GoogleFonts.figtree(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: inkCol,
-                        ),
+                    ),
+                    Text(
+                      peso(order.total),
+                      style: GoogleFonts.figtree(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: inkCol,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (onTrack != null && isActive)
-                  GhostButton(
-                    label: 'Track',
-                    icon: Icons.near_me_outlined,
-                    onPressed: onTrack,
-                  ),
-                if (onTrack != null && isActive && onReorder != null)
-                  const SizedBox(width: 8),
-                if (onReorder != null)
-                  GhostButton(
-                    label: 'Reorder',
-                    icon: Icons.refresh_rounded,
-                    onPressed: onReorder,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (onTrack != null &&
+                        isActive &&
+                        order.type != OrderType.pickup)
+                      GhostButton(
+                        label: 'Track',
+                        icon: Icons.near_me_outlined,
+                        onPressed: onTrack,
+                      ),
+                    if (onReorder != null)
+                      GhostButton(
+                        label: 'Reorder',
+                        icon: Icons.refresh_rounded,
+                        onPressed: onReorder,
+                      ),
+                  ],
+                ),
               ],
             ),
           ],
