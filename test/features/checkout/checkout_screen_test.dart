@@ -814,5 +814,153 @@ void main() {
       expect(sentOrders.length, 1);
       expect(sentOrders.first, contains('PAID'));
     });
+
+    testWidgets(
+      'Delivery Checkout computes dynamic distance-based ETA, updates on address selection, and persists ETA snapshot to Firestore',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 1920);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fakeFs = FakeFirebaseFirestore();
+        final orderRepo = OrderRepository(firestore: fakeFs);
+        final userRepo = UserRepository(firestore: fakeFs);
+        const cust = UserProfile(
+          uid: 'cust-eta-1',
+          name: 'Ana Cebu',
+          email: 'ana@cafego.ph',
+          phone: '+63 917 888 9999',
+          role: 'customer',
+          addresses: [
+            UserAddress(
+              id: 'near',
+              label: 'Nearby Office',
+              line1: 'IT Park Tower 1',
+              city: 'Cebu City',
+              lat: 10.3310,
+              lng: 123.9068,
+            ),
+            UserAddress(
+              id: 'far',
+              label: 'South Home',
+              line1: 'Talisay South Road',
+              city: 'Cebu City',
+              lat: 10.2447,
+              lng: 123.8494,
+            ),
+          ],
+        );
+        await userRepo.createProfile(cust);
+        final authRepo = AuthRepository(
+          auth: MockFirebaseAuth(
+            signedIn: true,
+            mockUser: MockUser(
+              uid: cust.uid,
+              email: cust.email,
+              displayName: cust.name,
+            ),
+          ),
+          firestore: fakeFs,
+        );
+
+        final cartNotifier = CartNotifier();
+        cartNotifier.addLine(
+          const MenuItem(
+            id: 'latte',
+            name: 'Latte',
+            category: 'Hot Coffee',
+            description: 'Smooth',
+            basePrice: 130.0,
+          ),
+          const CartCustomizations(),
+          2,
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(orderRepo),
+            cartProvider.overrideWith((ref) => cartNotifier),
+            authProvider.overrideWith(
+              (_) => _TestAuthNotifier(
+                authRepo,
+                userRepo,
+                initialProfile: cust,
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final router = GoRouter(
+          initialLocation: '/checkout',
+          routes: [
+            GoRoute(path: '/checkout', builder: (_, __) => const CheckoutScreen()),
+            GoRoute(
+              path: '/order/:id',
+              builder: (_, __) =>
+                  const Scaffold(body: Text('Order Tracking Screen')),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Pickup mode displays Estimated Prep Time
+        expect(find.text('Estimated Prep Time'), findsOneWidget);
+        expect(find.byKey(const Key('checkout_eta_value')), findsOneWidget);
+
+        // Switch to Delivery
+        await tester.tap(find.text('Delivery'));
+        await tester.pumpAndSettle();
+        expect(find.text('Estimated Delivery'), findsOneWidget);
+
+        // Select Nearby Office saved address
+        await tester.tap(find.textContaining('Nearby Office'));
+        await tester.pumpAndSettle();
+        final nearEtaLabel = tester
+            .widget<Text>(find.byKey(const Key('checkout_eta_value')))
+            .data!;
+
+        // Select South Home saved address (farther)
+        await tester.tap(find.textContaining('South Home'));
+        await tester.pumpAndSettle();
+        final farEtaLabel = tester
+            .widget<Text>(find.byKey(const Key('checkout_eta_value')))
+            .data!;
+
+        int parseLeadingMins(String s) =>
+            int.parse(RegExp(r'^(\d+)').firstMatch(s)!.group(1)!);
+        expect(parseLeadingMins(farEtaLabel), greaterThan(parseLeadingMins(nearEtaLabel)));
+
+        // Place COD Delivery order and confirm ETA snapshot fields persisted in Firestore
+        final placeBtn = find.text('Place order');
+        await tester.ensureVisible(placeBtn);
+        await tester.tap(placeBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Order Tracking Screen'), findsOneWidget);
+        final snap = await fakeFs.collection('orders').get();
+        expect(snap.docs.length, 1);
+        final data = snap.docs.first.data();
+        expect(data['estimatedDistanceKm'], greaterThan(0));
+        expect(data['estimatedPrepMinutes'], greaterThanOrEqualTo(5));
+        expect(data['estimatedTravelMinutes'], greaterThan(0));
+        expect(
+          data['estimatedTotalMinutes'],
+          (data['estimatedPrepMinutes'] as int) +
+              (data['estimatedTravelMinutes'] as int),
+        );
+        expect(data['estimatedDeliveryAt'], isNotNull);
+      },
+    );
   });
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:orderacoffee/frontend/theme/theme.dart';
@@ -13,6 +14,7 @@ import 'package:orderacoffee/core/philippine_phone_input_formatter.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
+import 'package:orderacoffee/backend/services/delivery_eta_calculator.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/backend/services/stripe_service.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
@@ -73,6 +75,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   bool _coordsExplicitlyPicked = false;
   GpsLocationStatus? _lastGpsStatus;
   String? _validationError;
+  RouteMetrics? _resolvedRoute;
+  LatLng? _resolvedRouteOrigin;
+  LatLng? _resolvedRouteDest;
+  int _routeRequestSeq = 0;
 
   // Pickup sub-choice: 'To-Go' or 'Dine-In'
   String _pickupSubChoice = 'To-Go';
@@ -159,12 +165,58 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   double _computeSubtotal(double cartTotal) => cartTotal;
 
+  RouteMetrics _effectiveDeliveryRoute() {
+    if (_resolvedRoute != null &&
+        _resolvedRouteOrigin == _selectedBranch.coordinates &&
+        _resolvedRouteDest == _deliveryCoords) {
+      return _resolvedRoute!;
+    }
+    return DeliveryEtaCalculator.estimateRouteFallback(
+      _selectedBranch.coordinates,
+      _deliveryCoords,
+    );
+  }
+
+  Future<void> _refreshRouteEstimate() async {
+    if (_selectedType != OrderType.delivery) return;
+    final origin = _selectedBranch.coordinates;
+    final dest = _deliveryCoords;
+    final seq = ++_routeRequestSeq;
+    final metrics =
+        await ref.read(locationServiceProvider).fetchRoadRoute(origin, dest);
+    if (!mounted || seq != _routeRequestSeq) return;
+    setState(() {
+      _resolvedRoute = metrics;
+      _resolvedRouteOrigin = origin;
+      _resolvedRouteDest = dest;
+    });
+  }
+
+  DeliveryEtaEstimate _computeCheckoutEta({
+    required int itemCount,
+    required List<Order> allOrders,
+  }) {
+    final activeQueue = DeliveryEtaCalculator.countActiveBranchQueue(
+      allOrders,
+      branchId: _selectedBranch.id,
+    );
+    return DeliveryEtaCalculator.computeEstimate(
+      type: _selectedType,
+      status: OrderStatus.received,
+      itemCount: itemCount,
+      activeQueueCount: activeQueue,
+      route: _selectedType == OrderType.delivery
+          ? _effectiveDeliveryRoute()
+          : null,
+      now: DateTime.now(),
+    );
+  }
+
   double _computeDeliveryFee(double subtotal) {
     if (_selectedType != OrderType.delivery) return 0.0;
     if (subtotal >= kFreeDeliveryThreshold) return 0.0;
-    return LocationService.computeDeliveryFeeByDistance(
-      _selectedBranch.coordinates,
-      _deliveryCoords,
+    return LocationService.computeDeliveryFeeForKm(
+      _effectiveDeliveryRoute().distanceKm,
     );
   }
 
@@ -203,6 +255,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         }
         _validationError = null;
       });
+      unawaited(_refreshRouteEstimate());
 
       if (shouldReplaceAddr) {
         final resolved = await locSvc.reverseGeocode(coords);
@@ -251,6 +304,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         _selectedBranch = LocationService.findNearestBranch(coords);
         _validationError = null;
       });
+      unawaited(_refreshRouteEstimate());
       return;
     }
     setState(() => _isGeocodingAddress = false);
@@ -639,7 +693,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final canRedeem =
         (user?.stamps ?? 0) >= 8 || authState.activeRewardCode != null;
     final subtotal = _computeSubtotal(cart.total);
-    final deliveryFee = _computeDeliveryFee(subtotal);
     final discount = _computeDiscount(subtotal, canRedeem);
     final paymentMethod = _effectivePayment;
 
@@ -662,6 +715,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         await _geocodeTypedAddress(silent: true);
         if (!mounted) return;
       }
+      if (_selectedType == OrderType.delivery) {
+        await _refreshRouteEstimate();
+        if (!mounted) return;
+      }
       if (discount > 0 && rewardCode == null && (user?.stamps ?? 0) >= 8) {
         rewardCode = await ref.read(authProvider.notifier).redeemStamps();
         redeemedInThisAttempt = true;
@@ -673,6 +730,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final rawPrimaryPhone = _formatPhDisplay(user?.phone ?? '');
       final cleanCustomerPhone = rawPrimaryPhone.trim();
       final cleanBackupPhone = _arrivalBackupPhone.trim();
+      final totalItemQty = cart.lines.fold<int>(0, (acc, l) => acc + l.qty);
+      final checkoutEta = _computeCheckoutEta(
+        itemCount: totalItemQty,
+        allOrders: allOrdersForTable,
+      );
+      final resolvedDeliveryFee = _computeDeliveryFee(subtotal);
 
       final draft = OrderDraft(
         userId: userId,
@@ -689,7 +752,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         payment: paymentMethod,
         note: _orderNote,
         subtotal: subtotal,
-        deliveryFee: deliveryFee,
+        deliveryFee: resolvedDeliveryFee,
         discount: discount,
         rewardCode: discount > 0 ? (rewardCode ?? 'CAFEGO-8STAMPS') : null,
         branchId: _selectedBranch.id,
@@ -705,6 +768,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         pickupTime: null,
         serveware:
             _selectedType == OrderType.dineIn ? _selectedServeware : null,
+        estimatedDistanceKm:
+            _selectedType == OrderType.delivery ? checkoutEta.distanceKm : null,
+        estimatedPrepMinutes: checkoutEta.prepMinutes,
+        estimatedTravelMinutes: _selectedType == OrderType.delivery
+            ? checkoutEta.travelMinutes
+            : 0,
+        estimatedTotalMinutes: checkoutEta.totalMinutes,
+        estimatedDeliveryAt: checkoutEta.estimatedArrivalAt,
       );
 
       final orderId = await ref.read(ordersProvider.notifier).placeOrder(draft);
@@ -809,6 +880,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
     final subtotal = _computeSubtotal(cart.total);
     final deliveryFee = _computeDeliveryFee(subtotal);
+    final totalItemQty = cart.lines.fold<int>(0, (acc, l) => acc + l.qty);
+    final checkoutEta = _computeCheckoutEta(
+      itemCount: totalItemQty,
+      allOrders: allOrders,
+    );
+    final deliveryRoute = _selectedType == OrderType.delivery
+        ? _effectiveDeliveryRoute()
+        : null;
     final canRedeem =
         (user?.stamps ?? 0) >= 8 || authState.activeRewardCode != null;
     final discount = _computeDiscount(subtotal, canRedeem);
@@ -881,6 +960,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         _selectedType = OrderType.delivery;
                         _validationError = null;
                       });
+                      unawaited(_refreshRouteEstimate());
                       if (!_hasAutoDetectedDeliveryGps) {
                         _hasAutoDetectedDeliveryGps = true;
                         unawaited(_detectGpsLocation(autoTriggered: true));
@@ -1123,9 +1203,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           _addressController.text = addr.addressLine;
                           if (addr.lat != null && addr.lng != null) {
                             _deliveryCoords = LatLng(addr.lat!, addr.lng!);
+                            _coordsExplicitlyPicked = true;
+                            _selectedBranch =
+                                LocationService.findNearestBranch(_deliveryCoords);
                           }
                           _validationError = null;
                         });
+                        unawaited(_refreshRouteEstimate());
                       },
                     );
                   }).toList(),
@@ -1233,6 +1317,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 branchLocation: _selectedBranch.coordinates,
                 branchName: _selectedBranch.name,
                 customerLocation: _deliveryCoords,
+                routeWaypoints: deliveryRoute?.waypoints,
+                distanceOverrideKm: deliveryRoute?.distanceKm,
+                etaOverrideMinutes: checkoutEta.totalMinutes,
+                includePrepInEta: true,
                 onLocationPicked: (latLng) {
                   setState(() {
                     _deliveryCoords = latLng;
@@ -1243,6 +1331,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     }
                     _validationError = null;
                   });
+                  unawaited(_refreshRouteEstimate());
                 },
                 onUseMyLocation: _detectGpsLocation,
               ),
@@ -1270,8 +1359,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        onPressed: () =>
-                            setState(() => _selectedBranch = nearest),
+                        onPressed: () {
+                          setState(() => _selectedBranch = nearest);
+                          unawaited(_refreshRouteEstimate());
+                        },
                       ),
                     ),
                   );
@@ -1643,33 +1734,90 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     const SizedBox(height: 4),
                   ],
                   if (_selectedType == OrderType.delivery) ...[
-                    Builder(
-                      builder: (context) {
-                        final km = LocationService.computeDistanceKm(
-                          _selectedBranch.coordinates,
-                          _deliveryCoords,
-                        );
-                        return Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Delivery (${km.toStringAsFixed(1)} km)',
-                              style: GoogleFonts.figtree(
-                                fontSize: 13.5,
-                                color: muteCol,
-                              ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Delivery (${checkoutEta.distanceKm.toStringAsFixed(1)} km)',
+                          style: GoogleFonts.figtree(
+                            fontSize: 13.5,
+                            color: muteCol,
+                          ),
+                        ),
+                        Text(
+                          deliveryFee == 0 ? 'FREE' : peso(deliveryFee),
+                          style: GoogleFonts.figtree(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: deliveryFee == 0 ? AppColors.ok : inkCol,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Estimated Delivery',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.figtree(
+                              fontSize: 13.5,
+                              color: muteCol,
                             ),
-                            Text(
-                              deliveryFee == 0 ? 'FREE' : peso(deliveryFee),
-                              style: GoogleFonts.figtree(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: deliveryFee == 0 ? AppColors.ok : inkCol,
-                              ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '${checkoutEta.headline} (~${DateFormat('h:mm a').format(checkoutEta.estimatedArrivalAt)})',
+                            key: const Key('checkout_eta_value'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: GoogleFonts.figtree(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: inkCol,
                             ),
-                          ],
-                        );
-                      },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                  ] else ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Estimated Prep Time',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.figtree(
+                              fontSize: 13.5,
+                              color: muteCol,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            checkoutEta.headline,
+                            key: const Key('checkout_eta_value'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: GoogleFonts.figtree(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: inkCol,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                   ],

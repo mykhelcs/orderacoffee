@@ -259,6 +259,11 @@ class OrderDraft {
     this.tableReleased = false,
     this.pickupTime,
     this.serveware,
+    this.estimatedDistanceKm,
+    this.estimatedPrepMinutes,
+    this.estimatedTravelMinutes,
+    this.estimatedTotalMinutes,
+    this.estimatedDeliveryAt,
   }) : _explicitSubtotal = subtotal;
 
   final String userId;
@@ -302,6 +307,11 @@ class OrderDraft {
   final bool tableReleased;
   final String? pickupTime;
   final String? serveware;
+  final double? estimatedDistanceKm;
+  final int? estimatedPrepMinutes;
+  final int? estimatedTravelMinutes;
+  final int? estimatedTotalMinutes;
+  final DateTime? estimatedDeliveryAt;
 
   /// Computes standard delivery fee: ₱ 45 for delivery under ₱ 500, free otherwise.
   static double computeDeliveryFee(OrderType type, double subtotal) {
@@ -393,6 +403,16 @@ class OrderDraft {
       'tableReleased': tableReleased,
       if (pickupTime != null && pickupTime!.isNotEmpty) 'pickupTime': pickupTime,
       if (serveware != null && serveware!.isNotEmpty) 'serveware': serveware,
+      if (estimatedDistanceKm != null)
+        'estimatedDistanceKm': estimatedDistanceKm,
+      if (estimatedPrepMinutes != null)
+        'estimatedPrepMinutes': estimatedPrepMinutes,
+      if (estimatedTravelMinutes != null)
+        'estimatedTravelMinutes': estimatedTravelMinutes,
+      if (estimatedTotalMinutes != null)
+        'estimatedTotalMinutes': estimatedTotalMinutes,
+      if (estimatedDeliveryAt != null)
+        'estimatedDeliveryAt': Timestamp.fromDate(estimatedDeliveryAt!),
     };
   }
 }
@@ -443,6 +463,11 @@ class Order {
     this.tableReleased = false,
     this.pickupTime,
     this.serveware,
+    this.estimatedDistanceKm,
+    this.estimatedPrepMinutes,
+    this.estimatedTravelMinutes,
+    this.estimatedTotalMinutes,
+    this.estimatedDeliveryAt,
     this.cancelledAt,
     this.cancelledBy,
     this.cancelledByRole,
@@ -503,6 +528,11 @@ class Order {
   final bool tableReleased;
   final String? pickupTime;
   final String? serveware;
+  final double? estimatedDistanceKm;
+  final int? estimatedPrepMinutes;
+  final int? estimatedTravelMinutes;
+  final int? estimatedTotalMinutes;
+  final DateTime? estimatedDeliveryAt;
   final DateTime? cancelledAt;
   final String? cancelledBy;
   final String? cancelledByRole;
@@ -540,6 +570,8 @@ class Order {
 
   double get computedSubtotal =>
       subtotal ?? items.fold(0.0, (acc, item) => acc + item.total);
+
+  int get totalItemQuantity => items.fold(0, (acc, item) => acc + item.qty);
 
   String get productTitle {
     if (items.isEmpty) return 'CafeGO Order';
@@ -664,6 +696,11 @@ class Order {
       tableReleased: map['tableReleased'] as bool? ?? false,
       pickupTime: map['pickupTime'] as String?,
       serveware: map['serveware'] as String?,
+      estimatedDistanceKm: (map['estimatedDistanceKm'] as num?)?.toDouble(),
+      estimatedPrepMinutes: (map['estimatedPrepMinutes'] as num?)?.toInt(),
+      estimatedTravelMinutes: (map['estimatedTravelMinutes'] as num?)?.toInt(),
+      estimatedTotalMinutes: (map['estimatedTotalMinutes'] as num?)?.toInt(),
+      estimatedDeliveryAt: parseDate(map['estimatedDeliveryAt']),
       cancelledAt: parseDate(map['cancelledAt']),
       cancelledBy: map['cancelledBy'] as String?,
       cancelledByRole: map['cancelledByRole'] as String?,
@@ -734,6 +771,16 @@ class Order {
       'tableReleased': tableReleased,
       if (pickupTime != null) 'pickupTime': pickupTime,
       if (serveware != null) 'serveware': serveware,
+      if (estimatedDistanceKm != null)
+        'estimatedDistanceKm': estimatedDistanceKm,
+      if (estimatedPrepMinutes != null)
+        'estimatedPrepMinutes': estimatedPrepMinutes,
+      if (estimatedTravelMinutes != null)
+        'estimatedTravelMinutes': estimatedTravelMinutes,
+      if (estimatedTotalMinutes != null)
+        'estimatedTotalMinutes': estimatedTotalMinutes,
+      if (estimatedDeliveryAt != null)
+        'estimatedDeliveryAt': Timestamp.fromDate(estimatedDeliveryAt!),
       if (cancelledAt != null) 'cancelledAt': Timestamp.fromDate(cancelledAt!),
       if (cancelledBy != null) 'cancelledBy': cancelledBy,
       if (cancelledByRole != null) 'cancelledByRole': cancelledByRole,
@@ -799,6 +846,11 @@ class Order {
     bool? tableReleased,
     String? pickupTime,
     String? serveware,
+    double? estimatedDistanceKm,
+    int? estimatedPrepMinutes,
+    int? estimatedTravelMinutes,
+    int? estimatedTotalMinutes,
+    DateTime? estimatedDeliveryAt,
     DateTime? cancelledAt,
     String? cancelledBy,
     String? cancelledByRole,
@@ -862,6 +914,13 @@ class Order {
       tableReleased: tableReleased ?? this.tableReleased,
       pickupTime: pickupTime ?? this.pickupTime,
       serveware: serveware ?? this.serveware,
+      estimatedDistanceKm: estimatedDistanceKm ?? this.estimatedDistanceKm,
+      estimatedPrepMinutes: estimatedPrepMinutes ?? this.estimatedPrepMinutes,
+      estimatedTravelMinutes:
+          estimatedTravelMinutes ?? this.estimatedTravelMinutes,
+      estimatedTotalMinutes:
+          estimatedTotalMinutes ?? this.estimatedTotalMinutes,
+      estimatedDeliveryAt: estimatedDeliveryAt ?? this.estimatedDeliveryAt,
       cancelledAt: cancelledAt ?? this.cancelledAt,
       cancelledBy: cancelledBy ?? this.cancelledBy,
       cancelledByRole: cancelledByRole ?? this.cancelledByRole,

@@ -1,41 +1,151 @@
-# COUGHFEE Order
+# CafeGO Order
 
-A single-shop mobile ordering app for COUGHFEE, built with Flutter and Firebase.
+> *"Your daily comfort brew"*
 
-Coffee shop orders are time-sensitive. COUGHFEE Order lets customers order ahead to skip the line, customize their drinks, and follow their order in real time, while staff manage everything from one live queue instead of scattered chat messages.
+**CafeGO Order** is a single-shop mobile ordering and coffeehouse operations platform built with **Flutter**, **Firebase**, and **Cloudinary**.  
+Developed for **Mobile Programming I** — **Section CS31A · Group 2** · Instructor: **Jayrek Tabasa**.
 
-## Features
+---
 
-**Customers**
-- Email and password sign-up and login
-- Menu browsing by category, with search
-- Drink customization (size, milk, sugar, ice, add-ons) with live pricing
-- Cart with editable options and special notes
-- Checkout for Pickup, Dine-in (table number) or Delivery, paying by cash or at the counter
-- Real-time order tracking: Received, Preparing, Ready, Completed
-- Favorites and one-tap reorder
-- Loyalty stamps and push notifications (stretch goals)
+## Overview
 
-**Baristas / Admin**
-- Live order queue with one-tap status updates
-- Menu management with photo uploads
-- Instant "sold out" toggle
-- Daily sales summary (stretch goal)
+Coffee shop service is time-sensitive. Traditional counter-only queues and unstructured messaging orders lead to rush-hour bottlenecks, drink customization mistakes, lost tickets, and zero visibility into stock or daily sales.
 
-## Tech stack
+**CafeGO Order** connects **Customers**, **Baristas/Staff**, **Admins**, and **Drivers** through a single real-time Cloud Firestore state machine—so every customized drink, stock-out update, and delivery status syncs across devices in under 2 seconds.
 
-- Flutter, Riverpod, go_router
-- Firebase Authentication, Cloud Firestore, Firebase Storage, Cloud Messaging, Cloud Functions
+---
 
-## Getting started
+## Key Features by Role
 
-1. Install Flutter and run `flutterfire configure` to connect your Firebase project.
-2. Run `flutter pub get`.
-3. Run `flutter run`.
+### Customer
+- **Authentication & Verification:** Email/password sign-up with **6-digit SMTP OTP** email verification and **Google Sign-In**, backed by normalized single-account-per-email checks (`auth_lookup`).
+- **Menu & Live Customization:** Category filtering, real-time search, live availability indicators (`Sold out`), and an interactive drink customizer (size, milk substitute, sugar level, ice preference, add-ons, and barista notes) with instant price updates.
+- **Cart & Flexible Checkout:** Supports **Pickup** (with live prep ETA), **Dine-In** (with table selection), and **Delivery** (OpenStreetMap pin, **dynamic distance-based ETA** via OSRM road routing + deterministic fallback factoring in item count & branch kitchen queue, and Philippine `+63` Call Upon Arrival contact validation).
+- **Payments:** Validated **Stripe Sandbox Card**, **PayMongo** (GCash, Maya), Pay-at-Counter, and Cash on Delivery (COD).
+- **Tracking, Loyalty & Reorder:** Live delivery map with street-following polyline & **status-aware ETA countdown** (recalculates live from rider GPS to customer down to *"Arriving now"*), official digital **QR receipt**, **8-stamp loyalty card**, Favorites, stock-checked **1-tap reorder**, **1–5 star ratings**, and **3-second auto-dismissing** foreground notifications.
 
-## Team
+### Barista / Staff (Kitchen Display System)
+- **Live FIFO Queue (KDS):** Incoming orders sorted oldest-first with elapsed preparation timers and full modifier breakdowns.
+- **One-Tap Progression:** Advance tickets cleanly (`Received → Preparing → Ready → Completed`).
+- **Cashier & Table Tools:** Built-in change calculator, Dine-In table release, and cancel-with-reason + refund handling.
 
-Jayshan Godornes
-Sean Cole Calixton
-Ranela Esgana 
-Glenn Mykhel Gulfan
+### Admin Console
+- **Paginated Orders Management:** Searchable, filterable order feed (`10 orders/page`) with responsive mobile/tablet layouts.
+- **Catalog & Real-Time Inventory:** Add, edit, hide, or delete products with **100% Cloudinary-hosted** menu imagery (`cafego/menu`, 34 migrated assets), live stock `–/+` steppers (`Low (<5)` alerts), and one-tap **In Stock / Sold Out** switches.
+- **Sales Analytics & Roles:** Daily order volume, gross revenue totals, payment method breakdown, and user role management.
+
+### Driver / Courier
+- **Automated Single-Driver Queue:** Ready delivery orders (`+₱45` delivery fee) appear automatically without manual admin assignment.
+- **Live Route Tracking:** One-tap **Out for Delivery** pickup toggle, interactive OpenStreetMap tracker with travel-only remaining distance & ETA, **Advance Rider GPS**, optional live device GPS streaming, click-to-call customer, COD collection, and daily earnings summary.
+
+---
+
+## Order Lifecycle
+
+```text
+RECEIVED ──▶ PREPARING ──▶ READY ──▶ OUT_FOR_DELIVERY (Delivery) ──▶ COMPLETED
+```
+
+- **Cancellation Rule:** Customers may cancel while an order is `RECEIVED`; once preparation begins, only Staff/Admin may cancel with a recorded reason and refund workflow.
+- **Atomic Stock Control:** Placing an order atomically decrements item stock in Firestore (auto-marking `Sold Out` at `0`); cancelling restores stock.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+| --- | --- |
+| **App Framework** | Dart `3.5+` · Flutter (Material Design 3, Light & Espresso Dark themes) |
+| **State & Routing** | `flutter_riverpod`, `go_router` (declarative role-based route guards) |
+| **Cloud Backend** | Firebase Authentication, Cloud Firestore (+ Security Rules), Firebase Cloud Messaging (FCM) |
+| **Image Hosting** | **Cloudinary** unsigned uploads (`cafego/menu`, 100% catalog imagery hosted on CDN) |
+| **Payments** | `flutter_stripe` (Sandbox Card), PayMongo (GCash / Maya), Counter & COD |
+| **Maps, Routing & ETA** | `flutter_map`, `latlong2`, `geolocator`, free **OSRM** road routing + `DeliveryEtaCalculator` deterministic fallback |
+| **Utilities** | `qr_flutter`, `mailer`, `image_picker`, `flutter_local_notifications`, `shared_preferences` |
+| **CI / CD & Testing** | GitHub Actions (`flutter analyze`, 310 Flutter tests + 8 Node migration tests, automated GitHub Pages deployment) |
+
+---
+
+## Project Structure
+
+```text
+lib/
+├── backend/
+│   ├── config/          # Firebase & admin config
+│   ├── models/          # Immutable typed data models (UserProfile, MenuItem, CartLine, Order, AppNotification)
+│   ├── repositories/    # Firestore & Cloudinary data access (Auth, Menu, Order, Cart, Notification, Reports)
+│   └── services/        # DeliveryEtaCalculator, CloudinaryService, StripeService, PayMongoService, SmtpService, LocationService (OSRM), NotificationService
+├── core/                # Shared constants, failures, currency & PH (+63) formatters
+└── frontend/
+    ├── features/        # Role-organized UI (auth, menu, cart, checkout, orders, profile, notifications, staff, admin, driver)
+    ├── navigation/      # GoRouter configuration & role-based redirect guards
+    ├── theme/           # CafeGO Warm Coffee & Espresso design tokens
+    └── widgets/         # Reusable components (ItemCard, LiveOrderMap, StripePaymentSheet, MainShell)
+```
+
+### Firestore Collections
+- `users/{uid}` — Profile, RBAC role (`customer` | `staff` | `admin` | `driver`), favorites, loyalty stamps, saved addresses.
+- `auth_lookup/{emailLower}` — Non-PII provider lookup enforcing single-account-per-email across Google & manual login.
+- `menu/{itemId}` — Catalog items, option price deltas, Cloudinary `imageUrl`, `stock`, `isAvailable`, `isHidden`.
+- `orders/{orderId}` — Frozen order snapshot, totals, fulfillment type, payment status, live status, dynamic ETA snapshot (`estimatedDistanceKm`, `estimatedPrepMinutes`, `estimatedTravelMinutes`, `estimatedTotalMinutes`, `estimatedDeliveryAt`), and live rider GPS coordinates.
+- `notifications/{notificationId}` — Role-scoped order, cancellation, and refund alerts.
+- `sales/{yyyy-MM-dd}` & `ratings/{orderId}` — Daily revenue summaries and 1–5 star customer feedback.
+
+---
+
+## Scope & Boundaries
+
+- **Single-Shop Focus:** Built for CafeGO single-branch operations (no multi-merchant marketplace routing).
+- **Digital & Cash Payments:** Supports Stripe Sandbox Card, PayMongo (GCash/Maya), Counter, and COD without physical POS swipe hardware.
+- **In-House Courier Flow:** Uses CafeGO's integrated Driver workspace rather than third-party fleet dispatch APIs.
+- **Online Sync Required:** Active internet connectivity is required to keep inventory and order states synchronized.
+
+---
+
+## Getting Started
+
+### Prerequisites
+- Flutter SDK (`>= 3.5.0`)
+- A configured Firebase project (Authentication, Cloud Firestore, FCM)
+- A free [Cloudinary](https://cloudinary.com/) account with an unsigned upload preset for product photos
+
+### 1. Configure Environment Variables
+Copy the template and fill in your credentials (never commit `.env`):
+
+```bash
+cp .env.example .env
+```
+
+Key variables in `.env`:
+- **Cloudinary:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`, `CLOUDINARY_FOLDER=cafego`
+- **SMTP (OTP & Receipts):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SSL`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER_EMAIL`
+- **Payments:** `STRIPE_PUBLIC_KEY`, `STRIPE_SECRET_KEY` (and optional `PAYMONGO_*` keys)
+
+### 2. Install Dependencies & Run
+
+```bash
+flutter pub get
+flutter run --dart-define-from-file=.env
+```
+
+> **Android Note:** `android/app/build.gradle.kts` automatically injects SMTP, Stripe, and Cloudinary settings from `.env` into `BuildConfig` via platform channels, so Android builds work seamlessly even when launched with plain `flutter run`.
+
+### 3. Build & Deploy Web (GitHub Pages)
+Pushes to `main` automatically run `.github/workflows/deploy.yml` to analyze, test, build Flutter Web with repository secrets (`STRIPE_*`, `PAYMONGO_*`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`), and publish to `docs/`.
+
+---
+
+## Documentation
+
+- Full project documentation: [`docs/CafeGO_Order_PreFinal_Documentation.docx`](docs/CafeGO_Order_PreFinal_Documentation.docx)
+
+---
+
+## Team — Group 2 (CS31A)
+
+| Member | Role | Focus Areas |
+| --- | --- | --- |
+| **Glenn Mykhel Gulfan** | Project Lead & Backend Engineer | Architecture, Firebase & Firestore Security Rules, Order State Machine, Payments, Cloudinary & CI/CD |
+| **Ranela Esgana** | Auth, Security & Profile Lead | Sign-Up, Login, 6-Digit OTP Verification, User Profiles, Saved Addresses & Favorites |
+| **Sean Cole Calixton** | Customer UI/UX Specialist | Menu Catalog, Drink Customization Sheet, Cart, Checkout UX, Tracking Stepper & Theme |
+| **Jayshan Godornes** | Admin, Staff KDS & Documentation Lead | Kitchen Display Queue (KDS), Admin Catalog, Inventory Controls, Daily Sales Analytics & Documentation |

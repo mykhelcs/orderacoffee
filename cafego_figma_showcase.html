@@ -3,55 +3,68 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CafeGO — HyperFrame Cursor Demo</title>
+  <title>CafeGO Order — Interactive Presentation</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Playfair+Display:ital,wght@0,700;0,800;1,600&display=swap" rel="stylesheet" />
   <style>
+    :root {
+      --espresso-0: #090707;
+      --espresso-1: #14100F;
+      --espresso-2: #1E1715;
+      --crema: #D4A373;
+      --amber: #E5A862;
+      --ink: #F7F2EE;
+      --mute: #A89A92;
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    body {
+    html, body {
+      width: 100%;
+      height: 100dvh;
       font-family: 'Figtree', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: radial-gradient(circle at 50% 25%, #231b18 0%, #111011 55%, #090809 100%);
-      color: #F7F2EE;
-      min-height: 100vh;
+      background: radial-gradient(circle at 50% 18%, #241915 0%, #0E0B0B 60%, #070606 100%);
+      color: var(--ink);
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 14px 18px 86px;
-      overflow-x: hidden;
+      justify-content: space-between;
+      padding: 10px 18px 12px;
+      user-select: none;
     }
 
-    /* Minimal Top Bar */
+    /* Top Minimal Header */
     .demo-topbar {
-      width: 100%;
-      max-width: 920px;
+      width: min(96vw, calc((100dvh - 118px) * 16 / 9));
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
       gap: 12px;
+      flex-shrink: 0;
     }
 
     .brand-mark {
-      font-family: 'Playfair Display', serif;
+      font-family: 'Playfair Display', Georgia, serif;
       font-size: 20px;
       font-weight: 800;
-      color: #F7F2EE;
+      color: var(--ink);
       letter-spacing: -0.3px;
     }
-    .brand-mark span { color: #D4A373; }
+    .brand-mark span { color: var(--crema); }
 
     .top-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
+      flex-wrap: wrap;
     }
 
     .top-pill-btn {
-      background: rgba(35, 31, 32, 0.88);
-      border: 1px solid #3F3536;
-      color: #F7F2EE;
+      background: rgba(30, 23, 21, 0.9);
+      border: 1px solid rgba(212, 163, 115, 0.25);
+      color: var(--ink);
       font-family: 'Figtree', sans-serif;
       font-size: 12px;
       font-weight: 700;
@@ -59,118 +72,350 @@
       border-radius: 99px;
       cursor: pointer;
       text-decoration: none;
+      transition: all 0.16s ease;
     }
-    .top-pill-btn:hover { border-color: #D4A373; color: #D4A373; }
+    .top-pill-btn:hover,
+    .top-pill-btn.active {
+      border-color: var(--crema);
+      background: rgba(212, 163, 115, 0.16);
+      color: var(--crema);
+    }
 
-    /* Two-Phone HyperFrame Stage */
-    .stage-grid {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      align-items: flex-start;
-      gap: 40px;
+    /* 16:9 Presentation Stage */
+    .cinema-wrap {
+      flex: 1;
       width: 100%;
-      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      padding: 6px 0;
     }
 
+    .cinema-frame {
+      position: relative;
+      width: min(96vw, calc((100dvh - 122px) * 16 / 9));
+      aspect-ratio: 16 / 9;
+      max-height: calc(100dvh - 122px);
+      border-radius: 26px;
+      overflow: hidden;
+      background: linear-gradient(145deg, #161110 0%, #1C1513 55%, #100C0B 100%);
+      border: 1.5px solid rgba(212, 163, 115, 0.24);
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .ambient-glow {
+      position: absolute;
+      inset: -20%;
+      pointer-events: none;
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease;
+      background: radial-gradient(circle at 28% 50%, rgba(212, 163, 115, 0.17) 0%, rgba(90, 56, 37, 0.08) 32%, transparent 62%);
+    }
+    .cinema-frame[data-mode="right"] .ambient-glow { transform: translateX(34%); }
+    .cinema-frame[data-mode="dual"] .ambient-glow  { transform: translateX(18%); }
+
+    .cinema-grid-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.045;
+      background-image: linear-gradient(rgba(212, 163, 115, 0.6) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(212, 163, 115, 0.6) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+
+    .cinema-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+    }
+
+    /* Phone Columns */
     .device-col {
+      position: absolute;
+      top: 4.5%;
+      bottom: 5.5%;
+      width: 34%;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+      justify-content: center;
+      gap: 8px;
+      transition: left 0.72s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.72s cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 0.55s ease;
     }
 
-    .device-col.spotlight {
-      transform: scale(1.028);
+    #userCol { left: 5.5%; }
+    #opsCol  { left: 60.5%; }
+
+    .cinema-frame[data-mode="left"] #userCol {
+      left: 5.5%;
       opacity: 1;
+      transform: scale(1);
+      z-index: 6;
+      pointer-events: auto;
+    }
+    .cinema-frame[data-mode="left"] #opsCol {
+      left: 68%;
+      opacity: 0;
+      transform: scale(0.86) translateX(28px);
+      z-index: 1;
+      pointer-events: none;
     }
 
-    .device-col.dimmed {
-      transform: scale(0.975);
-      opacity: 0.78;
+    .cinema-frame[data-mode="right"] #opsCol {
+      left: 60.5%;
+      opacity: 1;
+      transform: scale(1);
+      z-index: 6;
+      pointer-events: auto;
+    }
+    .cinema-frame[data-mode="right"] #userCol {
+      left: -4%;
+      opacity: 0;
+      transform: scale(0.86) translateX(-28px);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .cinema-frame[data-mode="dual"] #userCol {
+      top: 2.5%;
+      bottom: 16%;
+      left: 13%;
+      opacity: 1;
+      transform: scale(1);
+      z-index: 6;
+      pointer-events: auto;
+    }
+    .cinema-frame[data-mode="dual"] #opsCol {
+      top: 2.5%;
+      bottom: 16%;
+      left: 53%;
+      opacity: 1;
+      transform: scale(1);
+      z-index: 6;
+      pointer-events: auto;
     }
 
     .role-strip {
       display: flex;
       align-items: center;
-      gap: 4px;
-      background: rgba(28, 25, 26, 0.9);
-      border: 1px solid #332B2D;
-      padding: 4px;
+      justify-content: center;
+      gap: 3px;
+      background: rgba(18, 14, 13, 0.88);
+      border: 1px solid rgba(212, 163, 115, 0.22);
+      padding: 3px;
       border-radius: 99px;
+      flex-shrink: 0;
+      max-width: 100%;
     }
 
     .role-tab {
       background: transparent;
       border: none;
-      color: #A69A93;
+      color: var(--mute);
       font-family: 'Figtree', sans-serif;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
-      padding: 5px 10px;
+      padding: 4px 7px;
       border-radius: 99px;
       cursor: pointer;
       transition: all 0.15s ease;
+      white-space: nowrap;
     }
-    .role-tab:hover { color: #F7F2EE; }
+    .role-tab:hover { color: var(--ink); }
     .role-tab.active {
-      background: #D4A373;
-      color: #231F20;
+      background: var(--crema);
+      color: #1A1412;
     }
 
     .device-bezel {
-      width: 368px;
-      height: 760px;
-      background: #0a090a;
-      border-radius: 48px;
-      padding: 10px;
-      box-shadow: 0 0 0 2px #322B2D, 0 28px 64px rgba(0, 0, 0, 0.75);
-      transition: box-shadow 0.4s ease;
-    }
-
-    .device-col.spotlight .device-bezel {
-      box-shadow: 0 0 0 2px #D4A373, 0 32px 72px rgba(212, 163, 115, 0.22);
+      height: calc(100% - 34px);
+      aspect-ratio: 391 / 792;
+      max-width: 100%;
+      background: #0A090A;
+      border-radius: clamp(28px, 3vw, 44px);
+      padding: 8px;
+      box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.45),
+                  0 26px 64px rgba(0, 0, 0, 0.72),
+                  0 0 42px rgba(212, 163, 115, 0.16);
     }
 
     .device-viewport {
+      position: relative;
       width: 100%;
       height: 100%;
-      border-radius: 38px;
+      border-radius: clamp(22px, 2.4vw, 36px);
       overflow: hidden;
       background: #1A1513;
     }
 
     .device-iframe {
-      width: 100%;
-      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 375px;
+      height: 776px;
       border: none;
       display: block;
+      transform-origin: top left;
     }
 
-    /* Minimal Floating HyperFrame Bar */
-    .hyper-dock {
-      position: fixed;
-      bottom: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 2500;
-      width: calc(100% - 28px);
-      max-width: 720px;
-      background: rgba(20, 18, 19, 0.92);
-      backdrop-filter: blur(18px);
-      border: 1px solid #362E30;
+    /* Pure Minimal Dynamic Caption Area (ONLY Captions, 5-7 Words Max) */
+    .caption-panel {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(28px, 4vw, 56px);
+      z-index: 8;
+      pointer-events: none;
+      transition: left 0.72s cubic-bezier(0.22, 1, 0.36, 1),
+                  top 0.6s ease,
+                  bottom 0.6s ease,
+                  width 0.6s ease,
+                  opacity 0.4s ease;
+    }
+
+    .cinema-frame[data-mode="left"] .caption-panel {
+      left: 44%;
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .cinema-frame[data-mode="right"] .caption-panel {
+      left: 6%;
+      justify-content: flex-end;
+      text-align: right;
+    }
+
+    /* Dual Mode Finale: Caption floats cleanly at bottom center */
+    .cinema-frame[data-mode="dual"] .caption-panel {
+      left: 14%;
+      width: 72%;
+      top: auto;
+      bottom: 3.2%;
+      padding: 12px 26px;
+      justify-content: center;
+      text-align: center;
+      background: rgba(14, 10, 9, 0.9);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 163, 115, 0.32);
+      border-radius: 18px;
+    }
+
+    .caption-text {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: clamp(32px, 3.6vw, 56px);
+      font-weight: 800;
+      line-height: 1.16;
+      letter-spacing: -0.02em;
+      color: rgba(247, 242, 238, 0.38);
+      text-shadow: 0 10px 34px rgba(0, 0, 0, 0.6);
+      max-width: 15ch;
+      text-wrap: balance;
+      animation: captionFade 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .cinema-frame[data-mode="dual"] .caption-text {
+      font-size: clamp(20px, 2.1vw, 32px);
+      max-width: none;
+    }
+
+    @keyframes captionFade {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .cap-word {
+      transition: color 0.16s ease;
+    }
+    .cap-word.spoken {
+      color: #FFFFFF;
+    }
+    .cap-word.current {
+      color: var(--amber);
+    }
+
+    /* Clean Start Overlay (Unlocks Instant Unmuted Voiceover + SFX on 1 Click) */
+    .start-curtain {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: radial-gradient(circle at 50% 42%, rgba(36, 26, 22, 0.92) 0%, rgba(12, 9, 8, 0.97) 100%);
+      backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 28px;
+      gap: 16px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+
+    .start-curtain.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .curtain-title {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: clamp(40px, 5vw, 70px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #FFFFFF;
+      line-height: 1.02;
+    }
+    .curtain-title span { color: var(--crema); }
+
+    .curtain-cta {
+      margin-top: 6px;
+      background: linear-gradient(135deg, #E5A862 0%, #D4A373 100%);
+      color: #1A1412;
+      border: none;
       border-radius: 99px;
-      padding: 8px 14px;
+      padding: 15px 32px;
+      font-family: 'Figtree', sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 12px 34px rgba(212, 163, 115, 0.42);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .curtain-cta:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 18px 42px rgba(212, 163, 115, 0.55);
+    }
+
+    /* Minimal Transport Dock (No Voice/SFX Buttons) */
+    .hyper-dock {
+      width: min(96vw, calc((100dvh - 118px) * 16 / 9));
+      max-width: 820px;
+      background: rgba(20, 16, 15, 0.94);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(212, 163, 115, 0.24);
+      border-radius: 99px;
+      padding: 7px 14px;
       display: flex;
       align-items: center;
       gap: 10px;
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+      flex-shrink: 0;
     }
 
     .play-pill {
-      background: #D4A373;
-      color: #231F20;
+      background: var(--crema);
+      color: #1A1412;
       border: none;
       border-radius: 99px;
       padding: 7px 14px;
@@ -182,9 +427,9 @@
     }
 
     .scene-pill {
-      background: #2B2425;
-      border: 1px solid #413638;
-      color: #E5A862;
+      background: #28201E;
+      border: 1px solid rgba(212, 163, 115, 0.3);
+      color: var(--amber);
       border-radius: 99px;
       padding: 4px 10px;
       font-size: 11px;
@@ -196,7 +441,7 @@
       flex: 1;
       height: 5px;
       -webkit-appearance: none;
-      background: #362E30;
+      background: #362D2A;
       border-radius: 99px;
       outline: none;
       cursor: pointer;
@@ -207,32 +452,35 @@
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: #D4A373;
-      box-shadow: 0 0 8px rgba(212, 163, 115, 0.8);
+      background: var(--crema);
+      box-shadow: 0 0 8px rgba(212, 163, 115, 0.85);
       cursor: pointer;
     }
 
     .time-readout {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
-      color: #A69A93;
+      color: var(--mute);
       white-space: nowrap;
     }
 
-    .spd-btn {
-      background: #231F20;
-      border: 1px solid #3B3234;
-      color: #A69A93;
+    .dock-btn {
+      background: #231C1A;
+      border: 1px solid rgba(212, 163, 115, 0.24);
+      color: var(--mute);
       border-radius: 99px;
-      padding: 4px 8px;
-      font-size: 10.5px;
+      padding: 5px 9px;
+      font-family: 'Figtree', sans-serif;
+      font-size: 11px;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
     }
-    .spd-btn.active {
-      background: #3F3536;
-      color: #F7F2EE;
-      border-color: #D4A373;
+    .dock-btn.active {
+      background: rgba(212, 163, 115, 0.2);
+      color: var(--crema);
+      border-color: var(--crema);
     }
 
     /* Animated Demo Pointer Cursor & Tap Ripple */
@@ -244,7 +492,7 @@
       pointer-events: none;
       transform: translate(-4px, -2px);
       transition: left 0.56s cubic-bezier(0.22, 1, 0.36, 1), top 0.56s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, transform 0.14s ease;
-      filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.55));
+      filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.6));
       opacity: 0;
     }
     .demo-cursor.visible { opacity: 1; }
@@ -254,13 +502,13 @@
       position: fixed;
       z-index: 2999;
       pointer-events: none;
-      width: 36px;
-      height: 36px;
-      margin-left: -18px;
-      margin-top: -18px;
+      width: 38px;
+      height: 38px;
+      margin-left: -19px;
+      margin-top: -19px;
       border-radius: 50%;
-      border: 2.5px solid #D4A373;
-      background: rgba(212, 163, 115, 0.28);
+      border: 2.5px solid var(--crema);
+      background: rgba(212, 163, 115, 0.3);
       opacity: 0;
     }
     .tap-ripple.animate {
@@ -268,72 +516,93 @@
     }
     @keyframes tapPop {
       0% { transform: scale(0.35); opacity: 0.95; }
-      100% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.7); opacity: 0; }
     }
 
-    @media (max-height: 900px) and (min-width: 820px) {
-      .device-bezel {
-        width: 344px;
-        height: 696px;
-      }
+    @media (max-width: 900px) {
+      .scene-pill, .role-strip { display: none; }
     }
   </style>
 </head>
 <body>
   <header class="demo-topbar">
-    <div class="brand-mark">Cafe<span>GO</span></div>
+    <div class="brand-mark">Cafe<span>GO</span> Order</div>
     <div class="top-actions">
+      <button type="button" class="top-pill-btn" id="layoutToggleBtn" onclick="toggleDualView()">Dual View</button>
+      <button type="button" class="top-pill-btn" id="fullscreenBtn" onclick="toggleFullscreen()">Fullscreen</button>
       <a href="mobile_pages/index.html" class="top-pill-btn">All Screens</a>
-      <button type="button" class="top-pill-btn" onclick="resetAndPause()">↻ Reset</button>
+      <button type="button" class="top-pill-btn" onclick="restartPresentation()">↻ Restart</button>
     </div>
   </header>
 
-  <main class="stage-grid">
-    <!-- Left Phone: Users App -->
-    <section class="device-col" id="userCol">
-      <div class="role-strip" id="userNavStrip">
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/landing.html', 0)">Splash</button>
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/login.html', 1)">Login</button>
-        <button type="button" class="role-tab active" onclick="manualNavUser('mobile_pages/menu.html', 2)">Menu</button>
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/cart.html', 3)">Cart</button>
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/order-tracking.html', 4)">Track</button>
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/orders.html', 5)">Orders</button>
-        <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/profile.html', 6)">Profile</button>
-      </div>
-      <div class="device-bezel">
-        <div class="device-viewport">
-          <iframe id="userPhoneFrame" class="device-iframe" src="mobile_pages/landing.html" title="User App"></iframe>
+  <!-- 16:9 Presentation Stage -->
+  <div class="cinema-wrap">
+    <main class="cinema-frame" id="cinemaFrame" data-mode="left">
+      <div class="ambient-glow"></div>
+      <div class="cinema-grid-bg"></div>
+
+      <div class="cinema-stage">
+        <!-- Left Phone: Customer App -->
+        <section class="device-col" id="userCol">
+          <div class="role-strip" id="userNavStrip">
+            <button type="button" class="role-tab active" onclick="manualNavUser('mobile_pages/landing.html', 0)">Splash</button>
+            <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/login.html', 1)">Login</button>
+            <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/signup.html', 2)">Register</button>
+            <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/menu.html', 3)">Menu</button>
+            <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/cart.html', 4)">Cart</button>
+            <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/order-tracking.html', 5)">Track</button>
+            <button type="button" class="role-tab" onclick="manualNavUser('mobile_pages/order-receipt.html', 6)">Receipt</button>
+          </div>
+          <div class="device-bezel">
+            <div class="device-viewport">
+              <iframe id="userPhoneFrame" class="device-iframe" src="mobile_pages/landing.html" title="Customer App"></iframe>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Phone: Kitchen KDS, Driver & Admin -->
+        <section class="device-col" id="opsCol">
+          <div class="role-strip" id="opsNavStrip">
+            <button type="button" class="role-tab active" onclick="manualNavOps('mobile_pages/staff-kds.html', 0)">Kitchen KDS</button>
+            <button type="button" class="role-tab" onclick="manualNavOps('mobile_pages/driver-workspace.html', 1)">Driver GPS</button>
+            <button type="button" class="role-tab" onclick="manualNavOps('mobile_pages/admin-orders.html', 2)">Admin Console</button>
+          </div>
+          <div class="device-bezel">
+            <div class="device-viewport">
+              <iframe id="opsPhoneFrame" class="device-iframe" src="mobile_pages/staff-kds.html" title="Operations App"></iframe>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pure Dynamic Captions Only (Max 5-7 Words Per Display) -->
+        <div class="caption-panel" id="captionPanel">
+          <div class="caption-text" id="captionText"></div>
         </div>
       </div>
-    </section>
 
-    <!-- Right Phone: Admin Manager & Staffs -->
-    <section class="device-col" id="opsCol">
-      <div class="role-strip" id="opsNavStrip">
-        <button type="button" class="role-tab active" onclick="manualNavOps('mobile_pages/staff-kds.html', 0)">Kitchen Staff</button>
-        <button type="button" class="role-tab" onclick="manualNavOps('mobile_pages/driver-workspace.html', 1)">Driver Staff</button>
-        <button type="button" class="role-tab" onclick="manualNavOps('mobile_pages/admin-orders.html', 2)">Admin Manager</button>
+      <!-- Minimal Start Curtain (Click Anywhere to Start with Voiceover) -->
+      <div class="start-curtain" id="startCurtain" onclick="startWithSound()">
+        <h2 class="curtain-title">Cafe<span>GO</span> Order</h2>
+        <button type="button" class="curtain-cta" id="startBtn" onclick="event.stopPropagation(); startWithSound()">
+          <span>▶</span>
+          <span>Start Presentation</span>
+        </button>
       </div>
-      <div class="device-bezel">
-        <div class="device-viewport">
-          <iframe id="opsPhoneFrame" class="device-iframe" src="mobile_pages/staff-kds.html" title="Admin and Staffs App"></iframe>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- Minimal HyperFrame Transport Bar -->
-  <div class="hyper-dock">
-    <button type="button" class="play-pill" id="playBtn" onclick="togglePlay()">⏸ Pause</button>
-    <span class="scene-pill" id="sceneChip">1 · Onboarding</span>
-    <input type="range" class="scrubber" id="timeScrubber" min="0" max="48" step="0.1" value="0" oninput="onScrub(this.value)" />
-    <span class="time-readout" id="timeReadout">00:00 / 00:48</span>
-    <button type="button" class="spd-btn active" onclick="setSpeed(1, this)">1x</button>
-    <button type="button" class="spd-btn" onclick="setSpeed(1.5, this)">1.5x</button>
-    <button type="button" class="spd-btn" onclick="setSpeed(2, this)">2x</button>
+    </main>
   </div>
 
-  <!-- Crisp Animated Pointer Cursor + Ripple -->
+  <!-- Minimal Transport Dock -->
+  <div class="hyper-dock">
+    <button type="button" class="play-pill" id="playBtn" onclick="togglePlay()">▶ Play</button>
+    <span class="scene-pill" id="sceneChip">1 · The Morning Rush</span>
+    <input type="range" class="scrubber" id="timeScrubber" min="0" max="125" step="0.1" value="0" oninput="onScrub(this.value)" />
+    <span class="time-readout" id="timeReadout">00:00 / 02:05</span>
+    <button type="button" class="dock-btn active" onclick="setSpeed(1, this)">1x</button>
+    <button type="button" class="dock-btn" onclick="setSpeed(1.25, this)">1.25x</button>
+    <button type="button" class="dock-btn" onclick="setSpeed(1.5, this)">1.5x</button>
+  </div>
+
+  <!-- Animated Pointer Cursor + Tap Ripple -->
   <div class="demo-cursor" id="demoCursor">
     <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
       <path d="M5 3L23 13.5L14.8 15.8L11.5 23.5L5 3Z" fill="#1B120C" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
@@ -341,27 +610,185 @@
   </div>
   <div class="tap-ripple" id="tapRipple"></div>
 
+  <!-- Built-In DOM Audio Element for Reliable Edge / Chrome Voiceover -->
+  <audio id="voicePlayer" preload="auto" playsinline style="display:none;"></audio>
+
   <script src="mobile_pages/demo-store.js"></script>
   <script>
+    const cinemaFrame = document.getElementById('cinemaFrame');
+    const startCurtain = document.getElementById('startCurtain');
+    const captionTextEl = document.getElementById('captionText');
     const userFrame = document.getElementById('userPhoneFrame');
     const opsFrame = document.getElementById('opsPhoneFrame');
-    const userCol = document.getElementById('userCol');
-    const opsCol = document.getElementById('opsCol');
     const cursorEl = document.getElementById('demoCursor');
     const rippleEl = document.getElementById('tapRipple');
 
-    const TOTAL_DURATION = 48.0;
+    const TOTAL_DURATION = 125.0;
     let hostState = CafeDemo.getState();
     let currentTime = 0.0;
     let isPlaying = false;
     let playbackSpeed = 1.0;
+    let manualDualOverride = false;
     let lastTs = null;
     let rafId = null;
     let firedStepIds = new Set();
+    let activeSceneIndex = -1;
+    let activeChunkKey = '';
     let reqCounter = 1;
     const pendingRectQueries = new Map();
 
-    // 1. Cross-frame State Sync Bridge
+    // 1. Built-In Subtle UI Sound Effects (Always On)
+    let audioCtx = null;
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playSfx(kind) {
+      const ctx = ensureAudioCtx();
+      if (!ctx || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+
+      if (kind === 'tap') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(780, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.045);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      } else if (kind === 'type') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(540, now);
+        osc.frequency.exponentialRampToValueAtTime(280, now + 0.028);
+        gain.gain.setValueAtTime(0.10, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.038);
+      } else if (kind === 'chime' || kind === 'finale') {
+        const notes = kind === 'finale' ? [523.25, 659.25, 783.99] : [659.25, 830.61];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          const t0 = now + idx * 0.095;
+          osc.frequency.setValueAtTime(freq, t0);
+          gain.gain.setValueAtTime(0.001, t0);
+          gain.gain.linearRampToValueAtTime(0.15, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.45);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.47);
+        });
+      }
+    }
+
+    // 2. Built-In Neural British Voiceover Engine (DOM <audio> + Edge Natural Speech Fallback)
+    const voicePlayer = document.getElementById('voicePlayer');
+    let loadedAudioSrc = '';
+    let hasUserStarted = false;
+
+    voicePlayer.addEventListener('error', () => {
+      if (isPlaying) {
+        const sc = getSceneAt(currentTime);
+        if (sc) speakFallbackWebSpeech(sc.narration);
+      }
+    });
+
+    function speakFallbackWebSpeech(text) {
+      if (!('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const preferred = voices.find(v => /en-GB|UK|British|Ryan|Sonia|Libby/i.test(v.lang + ' ' + v.name))
+          || voices.find(v => /Natural|Online|Google/i.test(v.name) && /^en/i.test(v.lang))
+          || voices.find(v => /^en/i.test(v.lang));
+        if (preferred) u.voice = preferred;
+        u.volume = 1.0;
+        u.rate = 1.06 * playbackSpeed;
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+
+    function stopVoice() {
+      voicePlayer.pause();
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    function syncVoiceToScene(scene, timeInScene, autoPlay) {
+      if (!autoPlay) {
+        stopVoice();
+        return Promise.resolve(true);
+      }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      voicePlayer.muted = false;
+      voicePlayer.volume = 1.0;
+
+      const targetSrc = scene.audio;
+      const isNewSrc = loadedAudioSrc !== targetSrc;
+      if (isNewSrc) {
+        loadedAudioSrc = targetSrc;
+        voicePlayer.src = targetSrc;
+        voicePlayer.load();
+      }
+      voicePlayer.playbackRate = playbackSpeed;
+      if (timeInScene >= scene.audioDur) {
+        voicePlayer.pause();
+        return Promise.resolve(true);
+      }
+      const clampedOffset = Math.max(0, Math.min(timeInScene, Math.max(0, scene.audioDur - 0.15)));
+      if (clampedOffset > 0.25) {
+        const applySeek = () => {
+          try { voicePlayer.currentTime = clampedOffset; } catch (_) {}
+        };
+        if (voicePlayer.readyState >= 1 && !isNewSrc) {
+          applySeek();
+        } else {
+          voicePlayer.addEventListener('loadedmetadata', applySeek, { once: true });
+        }
+      }
+      try {
+        const p = voicePlayer.play();
+        if (p && typeof p.then === 'function') {
+          return p.then(() => true).catch((err) => {
+            if (err && err.name === 'NotAllowedError') {
+              return false;
+            }
+            if (err && err.name === 'AbortError') {
+              return true;
+            }
+            speakFallbackWebSpeech(scene.narration);
+            return true;
+          });
+        }
+        return Promise.resolve(true);
+      } catch (err) {
+        speakFallbackWebSpeech(scene.narration);
+        return Promise.resolve(true);
+      }
+    }
+
+    // 3. Cross-frame State Sync Bridge
     function broadcastState(state, exceptSource) {
       [userFrame, opsFrame].forEach(f => {
         if (f && f.contentWindow && f.contentWindow !== exceptSource) {
@@ -395,20 +822,278 @@
       opsFrame.contentWindow.postMessage({ type: 'CAFEGO_STATE_SYNC', state: hostState }, '*');
     });
 
-    // 2. Spotlight & Strip Tab Helpers
-    function setFocus(side) {
-      if (side === 'left') {
-        userCol.className = 'device-col spotlight';
-        opsCol.className = 'device-col dimmed';
-      } else if (side === 'right') {
-        userCol.className = 'device-col dimmed';
-        opsCol.className = 'device-col spotlight';
-      } else {
-        userCol.className = 'device-col';
-        opsCol.className = 'device-col';
+    // 4. 9-Scene Timeline with Hand-Tuned 5-7 Word Captions
+    const SCENES = [
+      {
+        index: 0,
+        start: 0.0,
+        end: 14.3,
+        audioDur: 13.78,
+        audio: 'mobile_pages/audio/scene_01.mp3',
+        mode: 'left',
+        chip: '1 · The Morning Rush',
+        narration: 'Meet Andrea. It is eight forty-two on a Monday morning, the café line is out the door, and her meeting starts in ten minutes. Enter CafeGO Order — your daily comfort brew, engineered for real-time speed.',
+        captions: [
+          'Meet Andrea. It’s 8:42 Monday morning.',
+          'The café line stretches out the door.',
+          'Her meeting starts in ten minutes.',
+          'Enter CafeGO Order, your daily comfort brew.',
+          'Engineered for real-time speed.'
+        ]
+      },
+      {
+        index: 1,
+        start: 14.3,
+        end: 30.5,
+        audioDur: 15.74,
+        audio: 'mobile_pages/audio/scene_02.mp3',
+        mode: 'left',
+        chip: '2 · Account Sign Up & OTP',
+        narration: 'First time here? Andrea taps Sign Up, enters her name, email, and Philippine mobile number, and gets a six-digit verification code straight to her inbox. One tap to verify — with single-account email protection built in — and she is inside.',
+        captions: [
+          'First time here? Andrea taps Sign Up.',
+          'Enters her name, email, and mobile.',
+          'Gets a six-digit code to her inbox.',
+          'One tap to verify with email protection.',
+          'And she is inside.'
+        ]
+      },
+      {
+        index: 2,
+        start: 30.5,
+        end: 45.3,
+        audioDur: 14.28,
+        audio: 'mobile_pages/audio/scene_03.mp3',
+        mode: 'left',
+        chip: '3 · Drink Customizer',
+        narration: 'The menu syncs live with shop inventory. Andrea picks her favourite Spanish Latte, swaps in velvety oat milk, and adds a barista note: extra hot, please. Pricing updates live, ending handwritten order mistakes for good.',
+        captions: [
+          'The menu syncs live with shop inventory.',
+          'Andrea picks her favourite Spanish Latte.',
+          'Swaps in velvety oat milk.',
+          'Adds a barista note: extra hot, please.',
+          'Pricing updates live, ending order mistakes.'
+        ]
+      },
+      {
+        index: 3,
+        start: 45.3,
+        end: 60.0,
+        audioDur: 14.18,
+        audio: 'mobile_pages/audio/scene_04.mp3',
+        mode: 'left',
+        chip: '4 · Smart Checkout, ETA & Stripe',
+        narration: 'From her cart, checkout adapts to Pickup, Dine-In with table selection, or GPS-pinned Delivery. Andrea picks delivery to BGC and authorises her card securely through Stripe — with GCash, Maya, and Cash on Delivery ready too.',
+        captions: [
+          'Checkout adapts to Pickup, Dine-In, or Delivery.',
+          'Andrea picks GPS-pinned delivery to BGC.',
+          'Authorises her card securely through Stripe.',
+          'GCash, Maya, and COD are ready too.'
+        ]
+      },
+      {
+        index: 4,
+        start: 60.0,
+        end: 75.1,
+        audioDur: 14.62,
+        audio: 'mobile_pages/audio/scene_05.mp3',
+        mode: 'right',
+        chip: '5 · Barista Kitchen KDS',
+        narration: 'Now watch the shop side. Under two seconds later, Andrea’s exact specs land on the Barista Kitchen Display, sorted oldest-first with prep timers. One tap to Start Preparing, another to Mark Ready, and her tracker updates live.',
+        captions: [
+          'Now watch the shop side.',
+          'In under two seconds, specs hit Kitchen.',
+          'Sorted oldest-first with live prep timers.',
+          'One tap to Start Preparing, then Ready.',
+          'Her live tracker updates immediately.'
+        ]
+      },
+      {
+        index: 5,
+        start: 75.1,
+        end: 89.3,
+        audioDur: 13.73,
+        audio: 'mobile_pages/audio/scene_06.mp3',
+        mode: 'right',
+        chip: '6 · Driver GPS & Live ETA',
+        narration: 'No manual assignment needed. Ready deliveries appear automatically on the Driver Workspace. Our rider taps Out for Delivery, streams live GPS progress straight onto Andrea’s map, and completes drop-off in one tap.',
+        captions: [
+          'No manual manager assignment needed.',
+          'Ready deliveries appear on Driver Workspace.',
+          'Rider taps Out for Delivery.',
+          'Streams live GPS onto Andrea’s map.',
+          'Completes drop-off in one tap.'
+        ]
+      },
+      {
+        index: 6,
+        start: 89.3,
+        end: 101.6,
+        audioDur: 11.81,
+        audio: 'mobile_pages/audio/scene_07.mp3',
+        mode: 'left',
+        chip: '7 · Rating, Loyalty & QR',
+        narration: 'Her latte arrives piping hot. Andrea leaves a five-star rating, earns a cup on her eight-stamp loyalty card, and gets a digital QR receipt — with one-tap reordering ready for tomorrow morning.',
+        captions: [
+          'Her latte arrives piping hot.',
+          'Andrea leaves a five-star rating.',
+          'Earns a cup on her loyalty card.',
+          'Gets a digital QR receipt.',
+          'With one-tap reordering for tomorrow morning.'
+        ]
+      },
+      {
+        index: 7,
+        start: 101.6,
+        end: 114.3,
+        audioDur: 12.17,
+        audio: 'mobile_pages/audio/scene_08.mp3',
+        mode: 'right',
+        chip: '8 · Admin & 100% Cloudinary',
+        narration: 'Behind the counter, the Admin Console runs the café effortlessly. Managers track orders, toggle sold-out stock with Cloudinary-hosted product photos, and monitor daily revenue and payment splits in real time.',
+        captions: [
+          'Behind the counter, Admin runs it all.',
+          'Managers track every live order.',
+          'Toggle sold-out stock with Cloudinary photos.',
+          'Monitor daily revenue and payment splits.'
+        ]
+      },
+      {
+        index: 8,
+        start: 114.3,
+        end: 125.0,
+        audioDur: 10.03,
+        audio: 'mobile_pages/audio/scene_09.mp3',
+        mode: 'dual',
+        chip: '9 · Finale',
+        narration: 'Four roles. One real-time cloud ecosystem. Powered by Flutter, Firebase, and Cloudinary. That is CafeGO Order.',
+        captions: [
+          'Four roles. One real-time cloud ecosystem.',
+          'Powered by Flutter, Firebase, and Cloudinary.',
+          'That is CafeGO Order.'
+        ]
       }
+    ];
+
+    // Precompute proportional caption time slices for each scene
+    SCENES.forEach(sc => {
+      const weights = sc.captions.map(c => Math.max(4, c.split(/\s+/).length));
+      const totalW = weights.reduce((a, b) => a + b, 0);
+      let cursor = 0;
+      sc.captionWindows = sc.captions.map((text, idx) => {
+        const dur = (weights[idx] / totalW) * sc.audioDur;
+        const win = { idx, text, words: text.split(/\s+/), relStart: cursor, relEnd: cursor + dur };
+        cursor += dur;
+        return win;
+      });
+    });
+
+    const STEPS = [
+      // Scene 1: Morning Rush
+      { id: 's0_init', t: 0.1, phone: 'left', action: 'nav', url: 'mobile_pages/landing.html', tabIdx: 0 },
+      { id: 's0_ops', t: 0.2, phone: 'right', action: 'nav', url: 'mobile_pages/staff-kds.html', tabIdx: 0 },
+      { id: 's0_splash_tap', t: 1.9, phone: 'left', action: 'click', selector: '.splash-wrap', tabIdx: 1, sfx: 'tap' },
+
+      // Scene 2: Account Registration & 6-Digit OTP
+      { id: 's1_signup_tab', t: 15.1, phone: 'left', action: 'click', selector: '.auth-tab', textMatch: 'Sign Up', tabIdx: 2, sfx: 'tap' },
+      { id: 's1_su_name', t: 17.0, phone: 'left', action: 'type', selector: '#suName', value: 'Andrea Reyes', sfx: 'type' },
+      { id: 's1_su_email', t: 19.0, phone: 'left', action: 'type', selector: '#suEmail', value: 'andrea.reyes@cafego.ph', sfx: 'type' },
+      { id: 's1_su_phone', t: 21.0, phone: 'left', action: 'type', selector: '#suPhone', value: '917 842 3310', sfx: 'type' },
+      { id: 's1_su_submit', t: 23.4, phone: 'left', action: 'click', selector: 'button.auth-cta-btn', textMatch: 'Sign up', sfx: 'tap' },
+      { id: 's1_otp_verify', t: 27.8, phone: 'left', action: 'click', selector: 'a.brand-btn', textMatch: 'Verify and Continue', tabIdx: 3, sfx: 'chime' },
+
+      // Scene 3: Menu & Drink Customization
+      { id: 's2_scroll', t: 31.8, phone: 'left', action: 'scroll', y: 160 },
+      { id: 's2_pick', t: 33.8, phone: 'left', action: 'click', selector: '.item-card', textMatch: 'Spanish Latte', sfx: 'tap' },
+      { id: 's2_oat', t: 36.8, phone: 'left', action: 'click', selector: '.opt-pill', textMatch: 'Oat', sfx: 'tap' },
+      { id: 's2_note', t: 39.4, phone: 'left', action: 'type', selector: '#noteInput', value: 'Extra hot please', sfx: 'type' },
+      { id: 's2_add', t: 42.4, phone: 'left', action: 'click', selector: 'button.brand-btn', textMatch: 'Add to Cart', sfx: 'chime' },
+
+      // Scene 4: Cart, Delivery Checkout & Stripe Authorization
+      { id: 's3_cart', t: 46.2, phone: 'left', action: 'click', selector: 'a[href="cart.html"]', tabIdx: 4, sfx: 'tap' },
+      { id: 's3_chk', t: 49.0, phone: 'left', action: 'click', selector: 'a[href="checkout.html"]', sfx: 'tap' },
+      { id: 's3_scroll', t: 51.6, phone: 'left', action: 'scroll', y: 420 },
+      { id: 's3_place', t: 53.6, phone: 'left', action: 'click', selector: '#placeOrderBtn', sfx: 'tap' },
+      { id: 's3_auth', t: 56.8, phone: 'left', action: 'click', selector: '#stripePayCta', tabIdx: 5, sfx: 'chime' },
+
+      // Scene 5: Kitchen KDS (Right Phone Spotlight)
+      { id: 's4_prep', t: 66.8, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Start Preparing', sfx: 'tap' },
+      { id: 's4_ready', t: 70.8, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Mark as Ready', sfx: 'chime' },
+
+      // Scene 6: Driver Dispatch & Live GPS
+      { id: 's5_drv_nav', t: 75.3, phone: 'right', action: 'nav', url: 'mobile_pages/driver-workspace.html', tabIdx: 1 },
+      { id: 's5_accept', t: 79.4, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Out for Delivery', sfx: 'tap' },
+      { id: 's5_gps1', t: 82.4, phone: 'right', action: 'click', selector: 'button.ghost-btn', textMatch: 'Advance Rider GPS', sfx: 'tap' },
+      { id: 's5_gps2', t: 84.6, phone: 'right', action: 'click', selector: 'button.ghost-btn', textMatch: 'Advance Rider GPS', sfx: 'tap' },
+      { id: 's5_done', t: 86.8, phone: 'right', action: 'click', selector: '#completeBtn', sfx: 'chime' },
+
+      // Scene 7: Customer Rating & QR Receipt (Left Phone Spotlight)
+      { id: 's6_star', t: 92.2, phone: 'left', action: 'click', selector: '.star-btn', index: 4, sfx: 'tap' },
+      { id: 's6_submit', t: 95.4, phone: 'left', action: 'click', selector: 'button.brand-btn', textMatch: 'Submit Rating', tabIdx: 6, sfx: 'chime' },
+
+      // Scene 8: Admin Console, Cloudinary Catalog & Daily Analytics (Right Phone Spotlight)
+      { id: 's7_adm_nav', t: 101.8, phone: 'right', action: 'nav', url: 'mobile_pages/admin-orders.html', tabIdx: 2 },
+      { id: 's7_adm_cat', t: 106.2, phone: 'right', action: 'click', selector: 'a[href="admin-catalog.html"]', sfx: 'tap' },
+      { id: 's7_adm_an', t: 110.2, phone: 'right', action: 'click', selector: 'a[href="admin-analytics.html"]', sfx: 'chime' },
+
+      // Scene 9: Finale Chime
+      { id: 's8_finale', t: 114.6, phone: 'dual', action: 'sfx', sfx: 'finale' }
+    ];
+
+    // 5. Native 375x776 Phone Viewport Scaling (Prevents Cramped/Squished Mobile Layouts)
+    function syncPhoneScales() {
+      document.querySelectorAll('.device-viewport').forEach(vp => {
+        const frame = vp.querySelector('.device-iframe');
+        if (!frame) return;
+        const vw = vp.clientWidth;
+        const vh = vp.clientHeight;
+        if (vw > 0 && vh > 0) {
+          const sx = vw / 375;
+          const sy = vh / 776;
+          frame.style.transform = `scale(${sx}, ${sy})`;
+        }
+      });
     }
 
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => syncPhoneScales());
+      document.querySelectorAll('.device-viewport').forEach(vp => ro.observe(vp));
+    }
+    window.addEventListener('resize', syncPhoneScales);
+
+    // 6. Stage Mode & Minimal 5-7 Word Kinetic Captions
+    function applyStageMode(scene) {
+      cinemaFrame.dataset.mode = manualDualOverride ? 'dual' : scene.mode;
+      requestAnimationFrame(syncPhoneScales);
+      setTimeout(syncPhoneScales, 400);
+    }
+
+    function updateCaptionDisplay(scene, t) {
+      const elapsed = Math.max(0, t - scene.start);
+      const win = scene.captionWindows.find(w => elapsed >= w.relStart && elapsed < w.relEnd)
+        || scene.captionWindows[scene.captionWindows.length - 1];
+      const chunkKey = `${scene.index}_${win.idx}`;
+
+      if (chunkKey !== activeChunkKey) {
+        activeChunkKey = chunkKey;
+        captionTextEl.style.animation = 'none';
+        void captionTextEl.offsetWidth;
+        captionTextEl.style.animation = '';
+        captionTextEl.innerHTML = win.words
+          .map((w, i) => `<span class="cap-word" data-w="${i}">${w}</span>`)
+          .join(' ');
+      }
+
+      const chunkFrac = Math.min(1, Math.max(0, (elapsed - win.relStart) / Math.max(0.25, win.relEnd - win.relStart)));
+      const wordNodes = captionTextEl.querySelectorAll('.cap-word');
+      const activeIdx = Math.min(wordNodes.length - 1, Math.floor(chunkFrac * wordNodes.length));
+      wordNodes.forEach((node, i) => {
+        node.classList.toggle('spoken', i < activeIdx || elapsed >= scene.audioDur);
+        node.classList.toggle('current', i === activeIdx && elapsed < scene.audioDur);
+      });
+    }
+
+    // 6. Strip Tab Helpers
     function setUserStrip(idx) {
       document.querySelectorAll('#userNavStrip .role-tab').forEach((b, i) => b.classList.toggle('active', i === idx));
     }
@@ -427,7 +1112,7 @@
       opsFrame.src = url;
     }
 
-    // 3. Sub-pixel Accurate Cursor Glide + Tap Ripple inside Iframes
+    // 7. Sub-Pixel Accurate Cursor Glide + Tap Ripple inside Scaled 16:9 Iframes
     function queryElementRect(frame, selector, textMatch, index) {
       return new Promise(resolve => {
         if (!frame || !frame.contentWindow) return resolve(null);
@@ -443,19 +1128,25 @@
       });
     }
 
-    function triggerTap(x, y) {
+    function triggerTap(x, y, sfxKind) {
       cursorEl.classList.add('clicking');
       rippleEl.style.left = x + 'px';
       rippleEl.style.top = y + 'px';
       rippleEl.classList.remove('animate');
       void rippleEl.offsetWidth;
       rippleEl.classList.add('animate');
+      playSfx(sfxKind || 'tap');
       setTimeout(() => cursorEl.classList.remove('clicking'), 160);
     }
 
     async function performCursorAction(step) {
+      if (step.action === 'sfx') {
+        playSfx(step.sfx || 'chime');
+        cursorEl.classList.remove('visible');
+        return;
+      }
+
       const frame = step.phone === 'left' ? userFrame : opsFrame;
-      setFocus(step.phone);
 
       if (step.action === 'nav') {
         if (step.phone === 'left') { userFrame.src = step.url; setUserStrip(step.tabIdx); }
@@ -472,6 +1163,7 @@
       if (!elRect) return;
 
       const fRect = frame.getBoundingClientRect();
+      if (fRect.width < 10 || fRect.height < 10) return;
       const scaleX = fRect.width / (frame.offsetWidth || 348);
       const scaleY = fRect.height / (frame.offsetHeight || 680);
       const cx = fRect.left + (elRect.left + elRect.width * 0.5) * scaleX;
@@ -483,7 +1175,7 @@
 
       setTimeout(() => {
         if (!isPlaying) return;
-        triggerTap(cx, cy);
+        triggerTap(cx, cy, step.sfx || (step.action === 'type' ? 'type' : 'tap'));
         if (step.action === 'type') {
           frame.contentWindow.postMessage({ type: 'CAFEGO_TYPE', selector: step.selector, textMatch: step.textMatch, value: step.value }, '*');
         } else if (step.action === 'click') {
@@ -496,52 +1188,7 @@
       }, 420);
     }
 
-    // 4. Deterministic Scenes & Steps (0..48s)
-    const SCENES = [
-      { start: 0, end: 5.5, label: '1 · Onboarding' },
-      { start: 5.5, end: 13.0, label: '2 · Customize Drink' },
-      { start: 13.0, end: 21.5, label: '3 · Checkout & Stripe' },
-      { start: 21.5, end: 28.0, label: '4 · Kitchen KDS' },
-      { start: 28.0, end: 36.5, label: '5 · Driver GPS Tracker' },
-      { start: 36.5, end: 41.5, label: '6 · Rate & Receipt' },
-      { start: 41.5, end: 48.0, label: '7 · Admin Manager' }
-    ];
-
-    const STEPS = [
-      { id: 's0_init', t: 0.1, phone: 'left', action: 'nav', url: 'mobile_pages/landing.html', tabIdx: 0 },
-      { id: 's0_ops', t: 0.2, phone: 'right', action: 'nav', url: 'mobile_pages/staff-kds.html', tabIdx: 0 },
-      { id: 's0_splash_tap', t: 2.0, phone: 'left', action: 'click', selector: '.splash-wrap', tabIdx: 1 },
-      { id: 's0_login_wait', t: 3.4, phone: 'left', action: 'click', selector: '.auth-cta-btn', textMatch: 'Login', tabIdx: 2 },
-
-      { id: 's1_scroll', t: 5.7, phone: 'left', action: 'scroll', y: 150 },
-      { id: 's1_pick', t: 6.7, phone: 'left', action: 'click', selector: '.item-card', textMatch: 'Spanish Latte' },
-      { id: 's1_oat', t: 8.3, phone: 'left', action: 'click', selector: '.opt-pill', textMatch: 'Oat' },
-      { id: 's1_note', t: 9.7, phone: 'left', action: 'type', selector: '#noteInput', value: 'Extra hot please' },
-      { id: 's1_add', t: 11.1, phone: 'left', action: 'click', selector: 'button.brand-btn', textMatch: 'Add to Cart' },
-
-      { id: 's2_cart', t: 13.2, phone: 'left', action: 'click', selector: 'a[href="cart.html"]', tabIdx: 3 },
-      { id: 's2_chk', t: 14.9, phone: 'left', action: 'click', selector: 'a[href="checkout.html"]' },
-      { id: 's2_scroll', t: 16.4, phone: 'left', action: 'scroll', y: 420 },
-      { id: 's2_place', t: 17.6, phone: 'left', action: 'click', selector: '#placeOrderBtn' },
-      { id: 's2_auth', t: 19.6, phone: 'left', action: 'click', selector: '#stripePayCta', tabIdx: 4 },
-
-      { id: 's3_prep', t: 22.0, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Start Preparing' },
-      { id: 's3_ready', t: 25.0, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Mark as Ready' },
-
-      { id: 's4_drv_nav', t: 28.1, phone: 'right', action: 'nav', url: 'mobile_pages/driver-workspace.html', tabIdx: 1 },
-      { id: 's4_accept', t: 29.5, phone: 'right', action: 'click', selector: 'button.brand-btn', textMatch: 'Out for Delivery' },
-      { id: 's4_gps1', t: 31.4, phone: 'right', action: 'click', selector: 'button.ghost-btn', textMatch: 'Advance Rider GPS' },
-      { id: 's4_gps2', t: 33.1, phone: 'right', action: 'click', selector: 'button.ghost-btn', textMatch: 'Advance Rider GPS' },
-      { id: 's4_done', t: 34.9, phone: 'right', action: 'click', selector: '#completeBtn' },
-
-      { id: 's5_star', t: 37.2, phone: 'left', action: 'click', selector: '.star-btn', index: 4 },
-      { id: 's5_submit', t: 38.9, phone: 'left', action: 'click', selector: 'button.brand-btn', textMatch: 'Submit Rating' },
-
-      { id: 's6_adm_nav', t: 41.6, phone: 'right', action: 'nav', url: 'mobile_pages/admin-orders.html', tabIdx: 2 },
-      { id: 's6_adm_cat', t: 43.5, phone: 'right', action: 'click', selector: 'a[href="admin-catalog.html"]' },
-      { id: 's6_adm_an', t: 45.4, phone: 'right', action: 'click', selector: 'a[href="admin-analytics.html"]' }
-    ];
-
+    // 8. State Reset & Scrub Baseline Reconstruction
     function resetDemoData() {
       const nextRev = (hostState && hostState._rev ? hostState._rev : 1) + 1;
       hostState = CafeDemo.buildDefaultState();
@@ -550,111 +1197,251 @@
       broadcastState(hostState, null);
     }
 
+    function applyAndreaProfile() {
+      hostState.user.name = 'Andrea Reyes';
+      hostState.user.email = 'andrea.reyes@cafego.ph';
+      hostState.user.phone = '+63 917 842 3310';
+      hostState.orders[0].userName = 'Andrea Reyes';
+      hostState.orders[0].userEmail = 'andrea.reyes@cafego.ph';
+    }
+
     function prepareBaselineAt(t) {
       resetDemoData();
-      if (t < 5.5) {
-        userFrame.src = t >= 2.3 ? 'mobile_pages/login.html' : 'mobile_pages/landing.html';
+      if (t < 14.3) {
+        userFrame.src = t >= 2.2 ? 'mobile_pages/login.html' : 'mobile_pages/landing.html';
         opsFrame.src = 'mobile_pages/staff-kds.html';
-        setUserStrip(t >= 2.3 ? 1 : 0);
-        setOpsStrip(0);
-      } else if (t < 13.0) {
+        setUserStrip(t >= 2.2 ? 1 : 0); setOpsStrip(0);
+      } else if (t < 30.5) {
+        applyAndreaProfile();
+        hostState._rev++;
+        broadcastState(hostState, null);
+        if (t < 15.3) {
+          userFrame.src = 'mobile_pages/login.html'; setUserStrip(1);
+        } else if (t < 24.0) {
+          userFrame.src = 'mobile_pages/signup.html'; setUserStrip(2);
+        } else {
+          userFrame.src = 'mobile_pages/verify-email.html'; setUserStrip(2);
+        }
+        opsFrame.src = 'mobile_pages/staff-kds.html'; setOpsStrip(0);
+      } else if (t < 45.3) {
+        applyAndreaProfile();
+        hostState._rev++;
+        broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/menu.html';
         opsFrame.src = 'mobile_pages/staff-kds.html';
-        setUserStrip(2); setOpsStrip(0);
-      } else if (t < 21.5) {
+        setUserStrip(3); setOpsStrip(0);
+      } else if (t < 60.0) {
+        applyAndreaProfile();
+        hostState._rev++;
+        broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/cart.html';
         opsFrame.src = 'mobile_pages/staff-kds.html';
-        setUserStrip(3); setOpsStrip(0);
-      } else if (t < 28.0) {
+        setUserStrip(4); setOpsStrip(0);
+      } else if (t < 75.1) {
+        applyAndreaProfile();
+        hostState._rev++;
+        broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/order-tracking.html';
         opsFrame.src = 'mobile_pages/staff-kds.html';
-        setUserStrip(4); setOpsStrip(0);
-      } else if (t < 36.5) {
+        setUserStrip(5); setOpsStrip(0);
+      } else if (t < 89.3) {
+        applyAndreaProfile();
         hostState.orders[0].status = 'ready';
         hostState._rev++;
         broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/order-tracking.html';
         opsFrame.src = 'mobile_pages/driver-workspace.html';
-        setUserStrip(4); setOpsStrip(1);
-      } else if (t < 41.5) {
+        setUserStrip(5); setOpsStrip(1);
+      } else if (t < 101.6) {
+        applyAndreaProfile();
         hostState.orders[0].status = 'completed';
         hostState.orders[0].riderProgress = 1.0;
         hostState._rev++;
         broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/order-tracking.html';
         opsFrame.src = 'mobile_pages/driver-workspace.html';
-        setUserStrip(4); setOpsStrip(1);
-      } else {
+        setUserStrip(5); setOpsStrip(1);
+      } else if (t < 114.3) {
+        applyAndreaProfile();
         hostState.orders[0].status = 'completed';
         hostState.orders[0].rating = 5;
         hostState.orders[0].payment = 'Stripe';
         hostState.orders[0].paymentStatus = 'paid';
-        hostState.orders[0].receiptSentTo = hostState.user.email || 'customer@cafego.ph';
+        hostState.orders[0].receiptSentTo = 'andrea.reyes@cafego.ph';
         hostState.orders[0].receiptSentAt = Date.now();
         hostState._rev++;
         broadcastState(hostState, null);
         userFrame.src = 'mobile_pages/order-receipt.html';
         opsFrame.src = 'mobile_pages/admin-orders.html';
-        setUserStrip(4); setOpsStrip(2);
+        setUserStrip(6); setOpsStrip(2);
+      } else {
+        applyAndreaProfile();
+        hostState.orders[0].status = 'completed';
+        hostState.orders[0].rating = 5;
+        hostState.orders[0].payment = 'Stripe';
+        hostState.orders[0].paymentStatus = 'paid';
+        hostState.orders[0].receiptSentTo = 'andrea.reyes@cafego.ph';
+        hostState.orders[0].receiptSentAt = Date.now();
+        hostState._rev++;
+        broadcastState(hostState, null);
+        userFrame.src = 'mobile_pages/order-receipt.html';
+        opsFrame.src = 'mobile_pages/admin-analytics.html';
+        setUserStrip(6); setOpsStrip(2);
       }
       firedStepIds = new Set(STEPS.filter(s => s.t < t).map(s => s.id));
     }
 
+    function getSceneAt(t) {
+      return SCENES.find(s => t >= s.start && t < s.end) || SCENES[SCENES.length - 1];
+    }
+
+    function formatClock(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(Math.floor(sec % 60)).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
     function updateHUD() {
       document.getElementById('timeScrubber').value = currentTime;
-      const mins = String(Math.floor(currentTime / 60)).padStart(2, '0');
-      const secs = String(Math.floor(currentTime % 60)).padStart(2, '0');
-      document.getElementById('timeReadout').textContent = `${mins}:${secs} / 00:48`;
-      const sc = SCENES.find(s => currentTime >= s.start && currentTime < s.end) || SCENES[SCENES.length - 1];
-      document.getElementById('sceneChip').textContent = sc.label;
+      document.getElementById('timeReadout').textContent = `${formatClock(currentTime)} / ${formatClock(TOTAL_DURATION)}`;
+      const sc = getSceneAt(currentTime);
+      if (sc.index !== activeSceneIndex) {
+        activeSceneIndex = sc.index;
+        document.getElementById('sceneChip').textContent = sc.chip;
+        applyStageMode(sc);
+        if (isPlaying) {
+          syncVoiceToScene(sc, currentTime - sc.start, true);
+        }
+      }
+      updateCaptionDisplay(sc, currentTime);
     }
 
     function seekTo(seconds) {
       currentTime = Math.min(Math.max(seconds, 0), TOTAL_DURATION);
+      activeSceneIndex = -1;
+      activeChunkKey = '';
       prepareBaselineAt(currentTime);
       updateHUD();
+      if (isPlaying) {
+        const sc = getSceneAt(currentTime);
+        syncVoiceToScene(sc, currentTime - sc.start, true);
+      }
     }
 
     function onScrub(val) {
       seekTo(parseFloat(val));
     }
 
-    function playVideo() {
-      if (isPlaying) return;
+    let playSessionToken = 0;
+
+    function beginTickLoop() {
+      if (rafId) cancelAnimationFrame(rafId);
+      lastTs = performance.now();
+      rafId = requestAnimationFrame(tickLoop);
+    }
+
+    function runPlayback(fromAutoplayAttempt) {
+      const token = ++playSessionToken;
+      ensureAudioCtx();
+
+      const sc = getSceneAt(currentTime);
+      if (sc.index !== activeSceneIndex) {
+        activeSceneIndex = sc.index;
+        document.getElementById('sceneChip').textContent = sc.chip;
+        applyStageMode(sc);
+        updateCaptionDisplay(sc, currentTime);
+      }
+
+      if (fromAutoplayAttempt) {
+        // Probe unmuted autoplay without blocking or racing manual clicks
+        syncVoiceToScene(sc, currentTime - sc.start, true).then((allowed) => {
+          if (token !== playSessionToken) return;
+          if (!allowed) {
+            isPlaying = false;
+            document.getElementById('playBtn').textContent = '▶ Play';
+            startCurtain.classList.remove('hidden');
+            return;
+          }
+          isPlaying = true;
+          document.getElementById('playBtn').textContent = '⏸ Pause';
+          startCurtain.classList.add('hidden');
+          beginTickLoop();
+        });
+        return;
+      }
+
+      // User gesture: start timeline + audio synchronously with zero await delay!
       isPlaying = true;
       document.getElementById('playBtn').textContent = '⏸ Pause';
-      cursorEl.classList.add('visible');
-      lastTs = performance.now();
-      tickLoop(lastTs);
+      startCurtain.classList.add('hidden');
+      syncVoiceToScene(sc, currentTime - sc.start, true);
+      beginTickLoop();
+    }
+
+    function startWithSound() {
+      hasUserStarted = true;
+      ensureAudioCtx();
+      startCurtain.classList.add('hidden');
+      if (currentTime >= TOTAL_DURATION - 0.5) {
+        currentTime = 0;
+        firedStepIds.clear();
+        activeSceneIndex = -1;
+        activeChunkKey = '';
+        prepareBaselineAt(0);
+      }
+      runPlayback(false);
     }
 
     function pauseVideo() {
+      playSessionToken++;
       isPlaying = false;
       document.getElementById('playBtn').textContent = '▶ Play';
       cursorEl.classList.remove('visible');
-      setFocus('none');
-      if (rafId) cancelAnimationFrame(rafId);
+      stopVoice();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     }
 
     function togglePlay() {
-      if (isPlaying) pauseVideo(); else playVideo();
+      if (isPlaying) pauseVideo(); else startWithSound();
     }
+
+    function toggleDualView() {
+      manualDualOverride = !manualDualOverride;
+      document.getElementById('layoutToggleBtn').classList.toggle('active', manualDualOverride);
+      applyStageMode(getSceneAt(currentTime));
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      document.getElementById('fullscreenBtn').classList.toggle('active', Boolean(document.fullscreenElement));
+    });
 
     function setSpeed(spd, btn) {
       playbackSpeed = spd;
-      document.querySelectorAll('.spd-btn').forEach(b => b.classList.remove('active'));
+      voicePlayer.playbackRate = spd;
+      document.querySelectorAll('.hyper-dock .dock-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
     }
 
-    function resetAndPause() {
+    function restartPresentation() {
       pauseVideo();
       currentTime = 0;
       firedStepIds.clear();
-      resetDemoData();
-      userFrame.src = 'mobile_pages/menu.html';
-      opsFrame.src = 'mobile_pages/admin-orders.html';
-      setUserStrip(2); setOpsStrip(2);
+      activeSceneIndex = -1;
+      activeChunkKey = '';
+      prepareBaselineAt(0);
       updateHUD();
+      startWithSound();
     }
 
     function tickLoop(now) {
@@ -664,9 +1451,10 @@
       currentTime += dt * playbackSpeed;
 
       if (currentTime >= TOTAL_DURATION) {
-        currentTime = 0.0;
-        firedStepIds.clear();
-        resetDemoData();
+        currentTime = TOTAL_DURATION;
+        updateHUD();
+        pauseVideo();
+        return;
       }
 
       STEPS.forEach(step => {
@@ -680,22 +1468,45 @@
       rafId = requestAnimationFrame(tickLoop);
     }
 
+    document.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'f' || e.key === 'F') {
+        toggleFullscreen();
+      } else if (e.key === 'ArrowRight') {
+        const nextIdx = Math.min(SCENES.length - 1, Math.max(0, activeSceneIndex) + 1);
+        seekTo(SCENES[nextIdx].start + 0.05);
+      } else if (e.key === 'ArrowLeft') {
+        const prevIdx = Math.max(0, Math.max(0, activeSceneIndex) - 1);
+        seekTo(SCENES[prevIdx].start + 0.05);
+      }
+    });
+
     window.seekTo = seekTo;
-    window.playVideo = playVideo;
+    window.playVideo = () => startWithSound();
     window.pauseVideo = pauseVideo;
     window.hyperframeTimeline = {
       duration: TOTAL_DURATION,
       seek: seekTo,
-      play: playVideo,
+      play: () => startWithSound(),
       pause: pauseVideo,
       getCurrentTime: () => currentTime,
       getTotalDuration: () => TOTAL_DURATION
     };
 
-    window.addEventListener('load', () => {
+    window.addEventListener('DOMContentLoaded', () => {
+      syncPhoneScales();
       resetDemoData();
       updateHUD();
-      setTimeout(() => playVideo(), 450);
+      // Preload Scene 1 MP3 immediately so first click starts voice with zero delay
+      loadedAudioSrc = SCENES[0].audio;
+      voicePlayer.src = SCENES[0].audio;
+      voicePlayer.load();
+      setTimeout(() => {
+        if (!hasUserStarted) runPlayback(true);
+      }, 250);
     });
   </script>
 </body>

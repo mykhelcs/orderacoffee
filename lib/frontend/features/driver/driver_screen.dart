@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/services/delivery_eta_calculator.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/core/utils.dart';
@@ -544,7 +545,10 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     final riderLoc = (order.riderLat != null && order.riderLng != null)
         ? LatLng(order.riderLat!, order.riderLng!)
         : branchLoc;
-    final remainingKm = LocationService.computeDistanceKm(riderLoc, destLoc);
+    final activeRoute =
+        DeliveryEtaCalculator.estimateRouteFallback(riderLoc, destLoc);
+    final remainingKm = activeRoute.distanceKm;
+    final remainingTravelMins = activeRoute.travelMinutes;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -638,12 +642,15 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
           branchName: order.branchName ?? 'CafeGO Branch',
           customerLocation: destLoc,
           riderLocation: riderLoc,
+          distanceOverrideKm: remainingKm,
+          etaOverrideMinutes: remainingTravelMins,
+          includePrepInEta: false,
           showRider: true,
           height: 190,
         ),
         const SizedBox(height: 8),
         Text(
-          'Live Rider Tracker • ${riderLoc.latitude.toStringAsFixed(5)}, ${riderLoc.longitude.toStringAsFixed(5)} (${remainingKm.toStringAsFixed(2)} km to customer)',
+          'Live Rider Tracker • ${remainingKm.toStringAsFixed(1)} km (${remainingTravelMins <= 1 ? 'Arriving' : '~$remainingTravelMins mins'}) to customer • ${riderLoc.latitude.toStringAsFixed(4)}, ${riderLoc.longitude.toStringAsFixed(4)}',
           style: GoogleFonts.figtree(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
@@ -945,6 +952,18 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     required String driverName,
     required String? driverPhone,
   }) {
+    final readyBranchLoc = (o.branchLat != null && o.branchLng != null)
+        ? LatLng(o.branchLat!, o.branchLng!)
+        : LocationService.defaultBranch.coordinates;
+    final readyDestLoc = (o.deliveryLat != null && o.deliveryLng != null)
+        ? LatLng(o.deliveryLat!, o.deliveryLng!)
+        : LocationService.defaultCustomerCoordinates;
+    final readyRoute =
+        DeliveryEtaCalculator.estimateRouteFallback(readyBranchLoc, readyDestLoc);
+    final readyDistanceKm = o.estimatedDistanceKm ?? readyRoute.distanceKm;
+    final readyTravelMins =
+        o.estimatedTravelMinutes ?? readyRoute.travelMinutes;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -994,7 +1013,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
             style: GoogleFonts.figtree(fontSize: 12.5, color: muteCol),
           ),
           Text(
-            '${o.items.length} items • ${o.payment.label}',
+            '${o.items.length} items • ${o.payment.label} • ${readyDistanceKm.toStringAsFixed(1)} km (~$readyTravelMins mins)',
             style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
           ),
           const SizedBox(height: 10),

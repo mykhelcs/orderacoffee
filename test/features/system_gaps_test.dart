@@ -588,6 +588,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.textContaining('Order #BB0099 Cancelled'), findsOneWidget);
+
+      // Must auto-dismiss after 3 seconds (even with the 'View' action attached)
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Order #BB0099 Cancelled'), findsNothing);
     });
   });
 }

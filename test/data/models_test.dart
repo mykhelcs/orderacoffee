@@ -127,6 +127,45 @@ void main() {
       expect(deserialized.items.first.name, 'Americano');
     });
 
+    test('OrderDraft and Order round-trip optional dynamic ETA snapshot fields', () {
+      final etaAt = DateTime(2026, 12, 4, 22, 24);
+      final draft = OrderDraft(
+        userId: 'u1',
+        userName: 'Customer',
+        items: const [
+          OrderItem(itemId: 'i1', name: 'Latte', qty: 2, unitPrice: 130.0),
+          OrderItem(itemId: 'i2', name: 'Croissant', qty: 1, unitPrice: 95.0),
+        ],
+        type: OrderType.delivery,
+        address: 'Cebu Business Park',
+        deliveryFee: 55.0,
+        estimatedDistanceKm: 3.25,
+        estimatedPrepMinutes: 9,
+        estimatedTravelMinutes: 11,
+        estimatedTotalMinutes: 20,
+        estimatedDeliveryAt: etaAt,
+      );
+
+      final draftMap = draft.toMap();
+      expect(draftMap['estimatedDistanceKm'], 3.25);
+      expect(draftMap['estimatedPrepMinutes'], 9);
+      expect(draftMap['estimatedTravelMinutes'], 11);
+      expect(draftMap['estimatedTotalMinutes'], 20);
+      expect(draftMap['estimatedDeliveryAt'], isNotNull);
+
+      final order = Order.fromMap(draftMap, id: 'ord-eta-1');
+      expect(order.totalItemQuantity, 3);
+      expect(order.estimatedDistanceKm, 3.25);
+      expect(order.estimatedPrepMinutes, 9);
+      expect(order.estimatedTravelMinutes, 11);
+      expect(order.estimatedTotalMinutes, 20);
+      expect(order.estimatedDeliveryAt, etaAt);
+
+      final updated = order.copyWith(estimatedTotalMinutes: 14);
+      expect(updated.estimatedTotalMinutes, 14);
+      expect(updated.estimatedDistanceKm, 3.25);
+    });
+
     test('UserProfile model serialization and role checks', () {
       const customer = UserProfile(
         uid: 'c1',

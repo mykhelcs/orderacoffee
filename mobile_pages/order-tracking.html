@@ -212,25 +212,45 @@
       document.getElementById('cancelledCard').style.display = ord.status === 'cancelled' ? 'block' : 'none';
       document.getElementById('cancelBtnWrap').style.display = ord.status === 'received' ? 'block' : 'none';
 
+      const itemCount = Math.max(1, (ord.items || []).reduce((s, it) => s + (it.qty || 1), 0));
+      const baseRoadKm = Number(ord.estimatedDistanceKm || 1.9);
+      const p = Math.min(1, Math.max(0.05, ord.riderProgress || (ord.status === 'received' ? 0.05 : ord.status === 'preparing' ? 0.15 : ord.status === 'ready' ? 0.25 : ord.status === 'out_for_delivery' ? 0.55 : 1)));
+      const remKmNum = ord.status === 'out_for_delivery'
+        ? Math.max(0.1, Number((baseRoadKm * (1 - p)).toFixed(1)))
+        : baseRoadKm;
+      const travelMins = ord.type === 'delivery' ? Math.max(1, Math.ceil((remKmNum / 22) * 60)) : 0;
+      const fullPrep = 5 + Math.min(12, Math.max(0, itemCount - 1) * 2);
+
       let activeIdx = 0;
-      let headline = '15–20 mins';
+      let etaMins = fullPrep + travelMins;
+      let headline = `${etaMins}–${etaMins + (etaMins <= 15 ? 4 : 5)} mins`;
       let subline = 'We have received your order!';
-      if (ord.status === 'received') { activeIdx = 0; subline = 'We have received your order!'; }
-      else if (ord.status === 'preparing') { activeIdx = 1; headline = '12–15 mins'; subline = 'Baristas are handcrafted-brewing your order.'; }
+      if (ord.status === 'received') {
+        activeIdx = 0;
+        subline = ord.type === 'delivery' ? `${remKmNum.toFixed(1)} km away • Order confirmed!` : 'We have received your order!';
+      }
+      else if (ord.status === 'preparing') {
+        activeIdx = 1;
+        etaMins = Math.max(2, Math.ceil(fullPrep * 0.6)) + travelMins;
+        headline = `${etaMins}–${etaMins + (etaMins <= 15 ? 4 : 5)} mins`;
+        subline = 'Baristas are handcrafted-brewing your order.';
+      }
       else if (ord.status === 'ready') {
         activeIdx = 2;
-        headline = ord.type === 'delivery' ? '5–10 mins' : 'Ready Now';
+        etaMins = ord.type === 'delivery' ? (2 + travelMins) : 0;
+        headline = ord.type === 'delivery' ? `${etaMins}–${etaMins + 4} mins` : 'Ready now';
         subline = ord.type === 'delivery' ? 'Order is ready and awaiting rider pickup!' : 'Ready for counter pickup!';
       }
       else if (ord.status === 'out_for_delivery') {
         activeIdx = 2;
-        headline = '5–10 mins';
+        etaMins = travelMins;
+        headline = remKmNum <= 0.15 ? 'Arriving now' : `${etaMins}–${etaMins + 4} mins`;
         subline = ord.driverName
-          ? `Order picked up by ${ord.driverName} — your order is on the way!`
-          : 'Order picked up — your order is on the way!';
+          ? `Order picked up by ${ord.driverName} — ${remKmNum.toFixed(1)} km away!`
+          : `Order picked up — ${remKmNum.toFixed(1)} km away!`;
       }
-      else if (ord.status === 'completed') { activeIdx = 3; headline = 'Delivered'; subline = 'Enjoy your CafeGO comfort brew!'; }
-      else if (ord.status === 'cancelled') { activeIdx = -1; headline = 'Cancelled'; subline = 'Order cancelled.'; }
+      else if (ord.status === 'completed') { activeIdx = 3; etaMins = 0; headline = 'Delivered'; subline = 'Enjoy your CafeGO comfort brew!'; }
+      else if (ord.status === 'cancelled') { activeIdx = -1; etaMins = 0; headline = 'Cancelled'; subline = 'Order cancelled.'; }
 
       document.getElementById('etaHeadline').textContent = headline;
       document.getElementById('etaSubline').textContent = subline;
@@ -242,14 +262,13 @@
         dot.className = 'step-dot' + (i < activeIdx ? ' done' : (i === activeIdx ? ' current' : ''));
       }
 
-      const p = Math.min(1, Math.max(0.05, ord.riderProgress || (activeIdx === 0 ? 0.1 : activeIdx === 1 ? 0.25 : activeIdx === 2 ? 0.6 : 1)));
       const pin = document.getElementById('riderPin');
       pin.style.display = ord.type === 'delivery' ? 'flex' : 'none';
       pin.style.left = (52 + p * 235) + 'px';
       pin.style.top = (132 - Math.sin(p * Math.PI) * 44) + 'px';
-      const remKm = Math.max(0.1, (1.4 * (1 - p))).toFixed(1);
-      const remMin = Math.max(1, Math.round(12 * (1 - p)));
-      document.getElementById('trackEtaPill').textContent = ord.status === 'completed' ? '📍 Arrived' : `📍 ${remKm} km • ~${remMin} mins`;
+      document.getElementById('trackEtaPill').textContent = ord.status === 'completed'
+        ? '📍 Arrived'
+        : (remKmNum <= 0.15 ? '📍 Arriving now' : `📍 ${remKmNum.toFixed(1)} km • ~${Math.max(1, etaMins)} mins`);
 
       document.getElementById('trackItemsList').innerHTML = (ord.items || []).map(it => `
         <div class="row-between" style="gap:10px; margin-bottom:10px;">

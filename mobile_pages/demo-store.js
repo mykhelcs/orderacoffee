@@ -82,7 +82,7 @@
           isHidden: false,
           isDrink: true,
           isIced: false,
-          imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395554/cafego/menu/xqg1nvdyvhqhgl9jn3dh.jpg'
         },
         {
           id: 'cappuccino',
@@ -95,7 +95,7 @@
           isHidden: false,
           isDrink: true,
           isIced: false,
-          imageUrl: 'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395550/cafego/menu/f4pbstq1pyoeo3h8i7ok.jpg'
         },
         {
           id: 'sea-salt-cold-brew',
@@ -108,7 +108,7 @@
           isHidden: false,
           isDrink: true,
           isIced: true,
-          imageUrl: 'https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395556/cafego/menu/sxr8qc2pzpldiuqldgle.jpg'
         },
         {
           id: 'iced-spanish-latte',
@@ -121,7 +121,7 @@
           isHidden: false,
           isDrink: true,
           isIced: true,
-          imageUrl: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395556/cafego/menu/tpj0lwlt8a0v3lmemofx.jpg'
         },
         {
           id: 'matcha-latte',
@@ -134,7 +134,7 @@
           isHidden: false,
           isDrink: true,
           isIced: false,
-          imageUrl: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395561/cafego/menu/jm3cqnk5eetr2d23nods.jpg'
         },
         {
           id: 'butter-croissant',
@@ -147,7 +147,7 @@
           isHidden: false,
           isDrink: false,
           isIced: false,
-          imageUrl: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395565/cafego/menu/qex0ukcovrh9vkesg6yd.jpg'
         },
         {
           id: 'burnt-basque-cheesecake',
@@ -160,7 +160,7 @@
           isHidden: false,
           isDrink: false,
           isIced: false,
-          imageUrl: 'https://images.unsplash.com/photo-1533134242443-d4fd215305ad?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395568/cafego/menu/ftd2yinlfgumgearyzgm.jpg'
         },
         {
           id: 'cafego-beans-ethiopia',
@@ -173,7 +173,7 @@
           isHidden: false,
           isDrink: false,
           isIced: false,
-          imageUrl: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395570/cafego/menu/csscj0av9bnvsg2guhoj.jpg'
         }
       ],
       cart: [
@@ -191,7 +191,7 @@
           ice: null,
           addons: [],
           note: 'Extra hot please',
-          imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395554/cafego/menu/xqg1nvdyvhqhgl9jn3dh.jpg'
         },
         {
           id: 'line_2',
@@ -207,7 +207,7 @@
           ice: null,
           addons: [],
           note: '',
-          imageUrl: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=600&q=80'
+          imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395565/cafego/menu/qex0ukcovrh9vkesg6yd.jpg'
         }
       ],
       orders: [
@@ -249,7 +249,7 @@
               total: 170,
               summary: 'Medium • Oat (+₱30) • 2 Shots • 100%',
               note: 'Extra hot please',
-              imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80'
+              imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395554/cafego/menu/xqg1nvdyvhqhgl9jn3dh.jpg'
             },
             {
               itemId: 'butter-croissant',
@@ -258,7 +258,7 @@
               total: 95,
               summary: '',
               note: '',
-              imageUrl: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=600&q=80'
+              imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395565/cafego/menu/qex0ukcovrh9vkesg6yd.jpg'
             }
           ]
         },
@@ -300,7 +300,7 @@
               total: 140,
               summary: 'Medium • Whole • 2 Shots • 100%',
               note: '',
-              imageUrl: 'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=600&q=80'
+              imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395550/cafego/menu/f4pbstq1pyoeo3h8i7ok.jpg'
             }
           ]
         },
@@ -342,7 +342,7 @@
               total: 150,
               summary: 'Medium • Normal Ice • 100%',
               note: '',
-              imageUrl: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=600&q=80'
+              imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395556/cafego/menu/tpj0lwlt8a0v3lmemofx.jpg'
             }
           ]
         },
@@ -384,7 +384,7 @@
               total: 160,
               summary: 'Large • Soy • 75%',
               note: '',
-              imageUrl: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=600&q=80'
+              imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395561/cafego/menu/jm3cqnk5eetr2d23nods.jpg'
             }
           ]
         }

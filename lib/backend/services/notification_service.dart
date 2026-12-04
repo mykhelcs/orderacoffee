@@ -63,6 +63,7 @@ class NotificationService {
       channelDescription: 'Notifications for CafeGO orders and rewards',
       importance: Importance.max,
       priority: Priority.high,
+      timeoutAfter: 3000,
     );
 
     const DarwinNotificationDetails iOSPlatformChannelSpecifics =

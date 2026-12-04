@@ -144,9 +144,14 @@ void main() {
       expect(find.text('Order Tracking'), findsOneWidget);
       expect(find.text('Order #BB2456'), findsOneWidget);
 
-      // Verify Estimated Delivery
+      // Verify Estimated Delivery (dynamic distance-based, no longer hardcoded 15-20 mins)
       expect(find.text('Estimated Delivery'), findsOneWidget);
-      expect(find.text('15–20 mins'), findsOneWidget);
+      final etaHeadline = tester.widget<Text>(
+        find.byKey(const Key('tracking_eta_headline')),
+      );
+      expect(etaHeadline.data, isNotNull);
+      expect(etaHeadline.data, contains('mins'));
+      expect(find.byKey(const Key('tracking_eta_meta')), findsOneWidget);
       expect(find.text('Order picked up — your order is on the way!'), findsOneWidget);
 
       // Verify Courier Graphic
@@ -166,6 +171,103 @@ void main() {
       expect(find.text('₱ 150'), findsOneWidget);
       expect(find.text('Total'), findsOneWidget);
       expect(find.text('₱ 290'), findsOneWidget);
+    });
+
+    testWidgets('OrderTrackingScreen ETA increases with distance and shows Delivered when completed', (tester) async {
+      const nearOrder = Order(
+        id: 'near-1',
+        userId: 'u1',
+        userName: 'Customer',
+        total: 140,
+        type: OrderType.delivery,
+        payment: PaymentMethod.cash,
+        status: OrderStatus.received,
+        branchId: 'branch-itpark',
+        branchLat: 10.3304,
+        branchLng: 123.9064,
+        deliveryLat: 10.3320,
+        deliveryLng: 123.9070,
+        items: [
+          OrderItem(itemId: 'latte', name: 'Latte', qty: 1, unitPrice: 140),
+        ],
+      );
+      const farOrder = Order(
+        id: 'far-1',
+        userId: 'u1',
+        userName: 'Customer',
+        total: 140,
+        type: OrderType.delivery,
+        payment: PaymentMethod.cash,
+        status: OrderStatus.received,
+        branchId: 'branch-itpark',
+        branchLat: 10.3304,
+        branchLng: 123.9064,
+        deliveryLat: 10.2818,
+        deliveryLng: 123.8805, // ~6 km away
+        items: [
+          OrderItem(itemId: 'latte', name: 'Latte', qty: 1, unitPrice: 140),
+        ],
+      );
+
+      int extractMinMinutes(String label) {
+        final match = RegExp(r'^(\d+)').firstMatch(label);
+        return int.parse(match!.group(1)!);
+      }
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('near-scope'),
+          overrides: [
+            singleOrderStreamProvider('near-1').overrideWith(
+              (ref) => Stream.value(nearOrder),
+            ),
+          ],
+          child: const MaterialApp(home: OrderTrackingScreen(orderId: 'near-1')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final nearText = tester
+          .widget<Text>(find.byKey(const Key('tracking_eta_headline')))
+          .data!;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('far-scope'),
+          overrides: [
+            singleOrderStreamProvider('far-1').overrideWith(
+              (ref) => Stream.value(farOrder),
+            ),
+          ],
+          child: const MaterialApp(home: OrderTrackingScreen(orderId: 'far-1')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final farText = tester
+          .widget<Text>(find.byKey(const Key('tracking_eta_headline')))
+          .data!;
+
+      expect(extractMinMinutes(farText), greaterThan(extractMinMinutes(nearText)));
+
+      final completedOrder = nearOrder.copyWith(status: OrderStatus.completed);
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('completed-scope'),
+          overrides: [
+            singleOrderStreamProvider('near-1').overrideWith(
+              (ref) => Stream.value(completedOrder),
+            ),
+          ],
+          child: const MaterialApp(home: OrderTrackingScreen(orderId: 'near-1')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('tracking_eta_headline'))).data,
+        'Delivered',
+      );
     });
   });
 }

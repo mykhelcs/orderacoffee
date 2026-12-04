@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,9 @@ import 'package:orderacoffee/backend/models/app_notification.dart';
 import 'package:orderacoffee/backend/repositories/notification_repository.dart';
 import 'package:orderacoffee/backend/services/notification_service.dart';
 import '../auth/auth_provider.dart';
+
+/// Auto-dismiss timeout for in-app foreground notification banners.
+const Duration foregroundNotificationDuration = Duration(seconds: 3);
 
 /// Shared messenger key so live foreground notification alerts appear across Web and Mobile.
 final GlobalKey<ScaffoldMessengerState> foregroundNotificationMessengerKey =
@@ -38,6 +42,12 @@ final localNotificationWatcherProvider = Provider<void>((ref) {
   final shownIds = <String>{};
   var seededInitial = false;
   String? currentUid;
+  Timer? dismissTimer;
+
+  ref.onDispose(() {
+    dismissTimer?.cancel();
+    dismissTimer = null;
+  });
 
   ref.listen<AsyncValue<List<AppNotification>>>(
     notificationsStreamProvider,
@@ -70,42 +80,58 @@ final localNotificationWatcherProvider = Provider<void>((ref) {
                 n.type == NotificationEventType.orderCancelled ||
                 n.type == NotificationEventType.paymentFailed ||
                 n.type == NotificationEventType.refundFailed;
-            messenger
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor:
-                      isCancelOrFail ? Colors.redAccent.shade700 : null,
-                  duration: const Duration(seconds: 5),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+            dismissTimer?.cancel();
+            messenger.hideCurrentSnackBar();
+            final snackController = messenger.showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                dismissDirection: DismissDirection.horizontal,
+                backgroundColor:
+                    isCancelOrFail ? Colors.redAccent.shade700 : null,
+                duration: foregroundNotificationDuration,
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      n.title,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    if (n.message.isNotEmpty)
                       Text(
-                        n.title,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        n.message,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      if (n.message.isNotEmpty)
-                        Text(
-                          n.message,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                  action: n.orderId.isNotEmpty
-                      ? SnackBarAction(
-                          label: 'View',
-                          textColor: Colors.white,
-                          onPressed: () {
-                            NotificationService.onNotificationTapHandler
-                                ?.call(n.orderId);
-                          },
-                        )
-                      : null,
+                  ],
                 ),
-              );
+                action: n.orderId.isNotEmpty
+                    ? SnackBarAction(
+                        label: 'View',
+                        textColor: Colors.white,
+                        onPressed: () {
+                          dismissTimer?.cancel();
+                          NotificationService.onNotificationTapHandler
+                              ?.call(n.orderId);
+                        },
+                      )
+                    : null,
+              ),
+            );
+            // Explicitly close after 3s because Material 3 SnackBars with an
+            // action button otherwise persist indefinitely until dismissed.
+            final activeTimer = Timer(foregroundNotificationDuration, () {
+              try {
+                snackController.close();
+              } catch (_) {}
+            });
+            dismissTimer = activeTimer;
+            snackController.closed.whenComplete(() {
+              if (identical(dismissTimer, activeTimer)) {
+                activeTimer.cancel();
+                dismissTimer = null;
+              }
+            });
           }
 
           if (kIsWeb) continue;

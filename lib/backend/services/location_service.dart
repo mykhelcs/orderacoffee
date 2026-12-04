@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:orderacoffee/backend/models/order.dart';
+import 'delivery_eta_calculator.dart';
 
 /// Outcome status when detecting device GPS location.
 enum GpsLocationStatus {
@@ -118,8 +120,6 @@ class LocationService {
   final Future<LatLng> Function()? _getCurrentPositionFn;
   final Stream<LatLng> Function()? _positionStreamOverride;
 
-  static const Distance _distance = Distance();
-
   /// Default Cebu City fallback coordinates (Cebu Business Park / IT Park corridor).
   static const LatLng defaultCustomerCoordinates = LatLng(10.3235, 123.9050);
 
@@ -146,26 +146,152 @@ class LocationService {
   ) =>
       interpolateAlongRoute(start, end, progress);
 
+  static const Duration _routeCacheTtl = Duration(minutes: 5);
+  static const int _maxRouteCacheEntries = 64;
+  static final Map<String, ({RouteMetrics metrics, DateTime fetchedAt})>
+      _routeCache = {};
+
+  @visibleForTesting
+  static void clearRouteCacheForTest() => _routeCache.clear();
+
+  static String _routeCacheKey(LatLng from, LatLng to) =>
+      '${from.latitude.toStringAsFixed(4)},${from.longitude.toStringAsFixed(4)}'
+      '->${to.latitude.toStringAsFixed(4)},${to.longitude.toStringAsFixed(4)}';
+
   /// Computes great-circle distance in kilometers between two coordinates.
-  static double computeDistanceKm(LatLng from, LatLng to) {
-    final meters = _distance.as(LengthUnit.Meter, from, to);
-    return double.parse((meters / 1000.0).toStringAsFixed(2));
+  static double computeDistanceKm(LatLng from, LatLng to) =>
+      DeliveryEtaCalculator.computeStraightLineKm(from, to);
+
+  /// Computes distance-based delivery fee in PHP for a pre-calculated [distanceKm].
+  /// Base fee is ₱45 for up to 2.0 km, with ₱10 per extra km (rounded to nearest ₱5).
+  static double computeDeliveryFeeForKm(double distanceKm) {
+    if (distanceKm <= 2.0) return 45.0;
+    final extra = ((distanceKm - 2.0) * 10.0 / 5.0).round() * 5.0;
+    return 45.0 + extra;
   }
 
   /// Computes distance-based delivery fee in PHP.
   /// Base fee is ₱45 for up to 2.0 km, with ₱10 per extra km (rounded to nearest ₱5).
   static double computeDeliveryFeeByDistance(LatLng branch, LatLng customer) {
     final km = computeDistanceKm(branch, customer);
-    if (km <= 2.0) return 45.0;
-    final extra = ((km - 2.0) * 10.0 / 5.0).round() * 5.0;
-    return 45.0 + extra;
+    return computeDeliveryFeeForKm(km);
   }
 
-  /// Estimates delivery time in minutes based on distance (prep time + rider travel).
-  static int computeEtaMinutes(LatLng branch, LatLng destination) {
-    final km = computeDistanceKm(branch, destination);
-    final travelMins = (km * 3.5).round();
-    return (10 + travelMins).clamp(10, 45);
+  /// Estimates delivery time in minutes based on distance (prep + rider travel).
+  /// Delegates to [DeliveryEtaCalculator] without artificial 10..45 min clamps.
+  static int computeEtaMinutes(
+    LatLng branch,
+    LatLng destination, {
+    bool includePrepTime = true,
+    int itemCount = 1,
+    int activeQueueCount = 0,
+  }) {
+    final fallbackRoute =
+        DeliveryEtaCalculator.estimateRouteFallback(branch, destination);
+    if (!includePrepTime) return fallbackRoute.travelMinutes;
+    final prep = DeliveryEtaCalculator.computePrepMinutes(
+      type: OrderType.delivery,
+      status: OrderStatus.received,
+      itemCount: itemCount,
+      activeQueueCount: activeQueueCount,
+    );
+    return prep + fallbackRoute.travelMinutes;
+  }
+
+  /// Fetches real driving road distance, traffic-adjusted duration, and street
+  /// geometry via free OpenStreetMap OSRM routing, with an in-memory cache and
+  /// deterministic Haversine fallback when offline or in tests.
+  Future<RouteMetrics> fetchRoadRoute(LatLng from, LatLng to) async {
+    final cacheKey = _routeCacheKey(from, to);
+    final cached = _routeCache[cacheKey];
+    if (cached != null &&
+        DateTime.now().difference(cached.fetchedAt) < _routeCacheTtl) {
+      return cached.metrics;
+    }
+
+    if (_isTestBinding && _httpClient == null) {
+      return DeliveryEtaCalculator.estimateRouteFallback(from, to);
+    }
+
+    final client = _httpClient ?? http.Client();
+    final ownsClient = _httpClient == null;
+    try {
+      final path =
+          '/route/v1/driving/${from.longitude.toStringAsFixed(6)},${from.latitude.toStringAsFixed(6)};'
+          '${to.longitude.toStringAsFixed(6)},${to.latitude.toStringAsFixed(6)}';
+      final uri = Uri.https(
+        'router.project-osrm.org',
+        path,
+        const {
+          'overview': 'simplified',
+          'geometries': 'geojson',
+        },
+      );
+      final resp = await client.get(
+        uri,
+        headers: const {'User-Agent': 'CafeGO-OrderApp/1.0'},
+      ).timeout(const Duration(seconds: 4));
+
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic> && decoded['code'] == 'Ok') {
+          final routes = decoded['routes'];
+          if (routes is List && routes.isNotEmpty) {
+            final primary = routes.first as Map<String, dynamic>;
+            final distanceMeters = (primary['distance'] as num?)?.toDouble();
+            final durationSeconds = (primary['duration'] as num?)?.toDouble();
+            if (distanceMeters != null && durationSeconds != null) {
+              final roadKm = double.parse(
+                (distanceMeters / 1000.0).toStringAsFixed(2),
+              );
+              final travelMins = math.max(
+                1,
+                ((durationSeconds / 60.0) *
+                        DeliveryEtaCalculator.osrmTrafficMultiplier)
+                    .ceil(),
+              );
+              final waypoints = <LatLng>[];
+              final geometry = primary['geometry'];
+              if (geometry is Map<String, dynamic> &&
+                  geometry['coordinates'] is List) {
+                for (final pair in geometry['coordinates'] as List) {
+                  if (pair is List && pair.length >= 2) {
+                    final lng = (pair[0] as num?)?.toDouble();
+                    final lat = (pair[1] as num?)?.toDouble();
+                    if (lat != null && lng != null) {
+                      waypoints.add(LatLng(lat, lng));
+                    }
+                  }
+                }
+              }
+
+              final metrics = RouteMetrics(
+                distanceKm: roadKm,
+                travelMinutes: travelMins,
+                waypoints: waypoints.length >= 2
+                    ? waypoints
+                    : DeliveryEtaCalculator.generateFallbackWaypoints(from, to),
+                isRoadRoute: true,
+              );
+
+              if (_routeCache.length >= _maxRouteCacheEntries) {
+                _routeCache.remove(_routeCache.keys.first);
+              }
+              _routeCache[cacheKey] = (
+                metrics: metrics,
+                fetchedAt: DateTime.now(),
+              );
+              return metrics;
+            }
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (ownsClient) client.close();
+    }
+
+    return DeliveryEtaCalculator.estimateRouteFallback(from, to);
   }
 
   /// Finds the nearest [CafeBranch] to [target].
@@ -183,18 +309,8 @@ class LocationService {
   }
 
   /// Generates realistic street-grid route waypoints between [start] and [end].
-  static List<LatLng> generateRouteWaypoints(LatLng start, LatLng end) {
-    final dLat = end.latitude - start.latitude;
-    final dLng = end.longitude - start.longitude;
-    // Create multi-segment path simulating urban street turns
-    return [
-      start,
-      LatLng(start.latitude + dLat * 0.28, start.longitude + dLng * 0.12),
-      LatLng(start.latitude + dLat * 0.52, start.longitude + dLng * 0.48),
-      LatLng(start.latitude + dLat * 0.78, start.longitude + dLng * 0.84),
-      end,
-    ];
-  }
+  static List<LatLng> generateRouteWaypoints(LatLng start, LatLng end) =>
+      DeliveryEtaCalculator.generateFallbackWaypoints(start, end);
 
   /// Interpolates a position along the route waypoints for [progress] in `0.0..1.0`.
   static LatLng interpolateAlongRoute(

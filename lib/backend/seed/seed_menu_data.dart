@@ -31,7 +31,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Perfect balance of espresso, steamed milk and foam.',
     basePrice: 140.0,
-    imageUrl: 'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395550/cafego/menu/f4pbstq1pyoeo3h8i7ok.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -40,7 +40,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Smooth espresso with steamed milk.',
     basePrice: 130.0,
-    imageUrl: 'https://images.unsplash.com/photo-1541167760496-1628856ab772?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395551/cafego/menu/edrkxbq87e4bainlvwyg.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -49,7 +49,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Chocolate, espresso and steamed milk.',
     basePrice: 150.0,
-    imageUrl: 'https://images.unsplash.com/photo-1578314675249-a6910f80cc4e?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395551/cafego/menu/wfszpqnxkjnjodhv5ogy.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -58,7 +58,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Espresso diluted with hot water.',
     basePrice: 120.0,
-    imageUrl: 'https://images.unsplash.com/photo-1551030173-122aabc4489c?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395552/cafego/menu/u9t8hpnchakesdpvoan6.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -67,7 +67,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Rich espresso with steamed milk.',
     basePrice: 135.0,
-    imageUrl: 'https://images.unsplash.com/photo-1577968897966-3d4325b36b61?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395553/cafego/menu/jtls6gjwrmgb44y1t63y.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -76,7 +76,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Double shot of signature espresso blended with velvety condensed milk and steamed fresh microfoam.',
     basePrice: 140.0,
-    imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395554/cafego/menu/xqg1nvdyvhqhgl9jn3dh.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -85,7 +85,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Slow-roasted Bronte pistachio puree infused with espresso and silky frothed oat milk.',
     basePrice: 165.0,
-    imageUrl: 'https://images.unsplash.com/photo-1570968915860-54d5c301fa9f?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395554/cafego/menu/g4vrplslj3ns55payqpq.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -94,7 +94,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Hot Coffee',
     description: 'Single-origin pour-over displaying delicate jasmine florals, bergamot notes, and a clean honeyed finish.',
     basePrice: 170.0,
-    imageUrl: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395555/cafego/menu/aqxm9folacf5dvthj4br.jpg',
     options: defaultDrinkOptions,
   ),
 
@@ -105,7 +105,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: '18-hour slow-steep cold brew topped with handcrafted salted caramel foam and raw turbinado sugar.',
     basePrice: 165.0,
-    imageUrl: 'https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395556/cafego/menu/sxr8qc2pzpldiuqldgle.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -114,7 +114,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Bold dark roast espresso poured over chilled sweetened condensed milk and crystalline ice cubes.',
     basePrice: 150.0,
-    imageUrl: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395556/cafego/menu/tpj0lwlt8a0v3lmemofx.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -123,7 +123,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Blonde espresso vigorously shaken with Muscovado brown sugar and Saigon cinnamon, topped with oat milk.',
     basePrice: 160.0,
-    imageUrl: 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395557/cafego/menu/gplv6lyarazfgur5aubn.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -132,7 +132,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Micro-steeped signature cold brew crowned with airy, dairy-free whipped coconut cloud foam.',
     basePrice: 170.0,
-    imageUrl: 'https://images.unsplash.com/photo-1556881286-fc6915169721?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395557/cafego/menu/ap5ns1izhlrievgsvqpn.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -141,7 +141,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Single-origin beans slowly steeped in cold mountain spring water for a naturally sweet, low-acidity profile.',
     basePrice: 135.0,
-    imageUrl: 'https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395556/cafego/menu/sxr8qc2pzpldiuqldgle.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -150,7 +150,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Roasted Piedmont hazelnut praline syrup layered with chilled milk, espresso, and caramelized crunch.',
     basePrice: 165.0,
-    imageUrl: 'https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395558/cafego/menu/lftrqzbway6wha61bty4.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -159,7 +159,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Nitrogen-infused slow drip coffee poured from the tap with a thick cascading crema head.',
     basePrice: 175.0,
-    imageUrl: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395559/cafego/menu/khiy1pzfwmnwlvdz0pbo.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -168,7 +168,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Iced Coffee',
     description: 'Artisan botanical tonic water and blood orange citrus reduction layered with a floating double espresso shot.',
     basePrice: 170.0,
-    imageUrl: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395560/cafego/menu/bzfrbi4ckuaihu9gfbtf.jpg',
     options: defaultDrinkOptions,
   ),
 
@@ -179,7 +179,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'First-harvest ceremonial grade Japanese green tea stone-ground in Kyoto, whisked with textured creamy milk.',
     basePrice: 160.0,
-    imageUrl: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395561/cafego/menu/jm3cqnk5eetr2d23nods.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -188,7 +188,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'Slow-simmered Assam black tea with crushed cardamom, Ceylon cinnamon, ginger root, and warm milk.',
     basePrice: 145.0,
-    imageUrl: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395561/cafego/menu/nzznahhbbygnkdhy7hl1.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -197,7 +197,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'Melted 70% Guanaja French dark chocolate whisked with rich steamed milk and a dusting of Dutch cocoa.',
     basePrice: 155.0,
-    imageUrl: 'https://images.unsplash.com/photo-1542990253-0d0f5be5f0ed?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395562/cafego/menu/hczmm003krzpfnaqog81.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -206,7 +206,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'Bergamot-scented organic Earl Grey steeped with Provencal lavender blossoms and finished with vanilla cream.',
     basePrice: 150.0,
-    imageUrl: 'https://images.unsplash.com/photo-1594631252845-29fc4cc8cde9?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395563/cafego/menu/m6e6m5mez8h9u5edmvhs.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -215,7 +215,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'Tangy Japanese yuzu puree shaken with elderflower cordial, sparkling spring water, and fresh mint leaves.',
     basePrice: 155.0,
-    imageUrl: 'https://images.unsplash.com/photo-1556881286-fc6915169721?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395557/cafego/menu/ap5ns1izhlrievgsvqpn.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -224,7 +224,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'Slow-cooked Korean strawberry compote swirled with fresh chilled whole milk and cold sweet cream.',
     basePrice: 160.0,
-    imageUrl: 'https://images.unsplash.com/photo-1553530666-ba11a7da3888?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395563/cafego/menu/thrwgkqcujxkfdiqii14.jpg',
     options: defaultDrinkOptions,
   ),
   const MenuItem(
@@ -233,7 +233,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Non-Coffee',
     description: 'Organic heirloom turmeric, black pepper extract, Wild Palawan honey, and warm creamy almond milk.',
     basePrice: 145.0,
-    imageUrl: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395564/cafego/menu/hpr2qwouxz1y7fmsy8wk.jpg',
     options: defaultDrinkOptions,
   ),
 
@@ -244,7 +244,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Baked daily with imported French Lescure butter, creating thousands of delicate, honeycomb golden flakes.',
     basePrice: 95.0,
-    imageUrl: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395565/cafego/menu/qex0ukcovrh9vkesg6yd.jpg',
   ),
   const MenuItem(
     id: 'pain-au-chocolat',
@@ -252,7 +252,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Golden flaky laminated croissant dough rolled around two generous batons of 66% Valrhona dark chocolate.',
     basePrice: 115.0,
-    imageUrl: 'https://images.unsplash.com/photo-1608198093002-ad4e005484ec?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395565/cafego/menu/qgyvvs2w8n6gsy7nbbph.jpg',
   ),
   const MenuItem(
     id: 'cinnamon-swirl',
@@ -260,7 +260,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Soft buttery brioche pastry rolled with fragrant Indonesian cinnamon and topped with Bourbon vanilla glaze.',
     basePrice: 110.0,
-    imageUrl: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395566/cafego/menu/l8pa1zpusy3p72gd68f2.jpg',
   ),
   const MenuItem(
     id: 'pistachio-kouign-amann',
@@ -268,7 +268,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Caramelized Breton pastry with a crispy candied crust, tender flaky center, and roasted pistachio praline.',
     basePrice: 135.0,
-    imageUrl: 'https://images.unsplash.com/photo-1587248720327-8eb72564be1e?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395567/cafego/menu/l7kasebd3eto0quvsw2p.jpg',
   ),
   const MenuItem(
     id: 'almond-frangipane-galette',
@@ -276,7 +276,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Twice-baked artisan pastry soaked in almond syrup, filled with rich frangipane cream and toasted sliced almonds.',
     basePrice: 125.0,
-    imageUrl: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395566/cafego/menu/l8pa1zpusy3p72gd68f2.jpg',
   ),
   const MenuItem(
     id: 'burnt-basque-cheesecake',
@@ -284,7 +284,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Caramelized dark exterior with an ultra-creamy, molten-soft cream cheese center infused with vanilla bean.',
     basePrice: 160.0,
-    imageUrl: 'https://images.unsplash.com/photo-1533134242443-d4fd215305ad?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395568/cafego/menu/ftd2yinlfgumgearyzgm.jpg',
   ),
   const MenuItem(
     id: 'sea-salt-cookie',
@@ -292,7 +292,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Pastries',
     description: 'Chewy brown-butter cookie loaded with melted Belgian dark chocolate chunks and Maldon sea salt flakes.',
     basePrice: 85.0,
-    imageUrl: 'https://images.unsplash.com/photo-1499636136210-6f4ee915583e?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395569/cafego/menu/jz5nowpzyd2uup4zhzog.jpg',
   ),
 
   // ── Merch ──────────────────────────────────────────────────────────────────
@@ -302,7 +302,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: 'Single-origin heirloom Arabica beans. Light-medium roast with vibrant notes of bergamot, peach, and jasmine.',
     basePrice: 390.0,
-    imageUrl: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395570/cafego/menu/csscj0av9bnvsg2guhoj.jpg',
   ),
   const MenuItem(
     id: 'cafego-beans-blend',
@@ -310,7 +310,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: 'Signature dark espresso blend of Brazil and Colombia specialty beans. Tasting notes of dark cocoa and hazelnut.',
     basePrice: 680.0,
-    imageUrl: 'https://images.unsplash.com/photo-1587734195503-904fca47e0e9?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395571/cafego/menu/okzqgfjpps1p2aqyrhoo.jpg',
   ),
   const MenuItem(
     id: 'cafego-matte-tumbler',
@@ -318,7 +318,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: 'Vacuum-insulated food-grade 304 stainless steel tumbler in signature matte mocha. Keeps drinks iced for 24h, hot for 8h.',
     basePrice: 550.0,
-    imageUrl: 'https://images.unsplash.com/photo-1577937927133-66ef06acdf18?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395571/cafego/menu/kgvuif87yxwt3in8lzll.jpg',
   ),
   const MenuItem(
     id: 'cafego-barista-mug',
@@ -326,7 +326,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: 'Hand-thrown ceramic mug finished with a silky matte espresso glaze and ergonomic artisan handle.',
     basePrice: 320.0,
-    imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395554/cafego/menu/xqg1nvdyvhqhgl9jn3dh.jpg',
   ),
   const MenuItem(
     id: 'cafego-hand-grinder',
@@ -334,7 +334,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: 'CNC-machined 420 stainless steel conical burrs with 36 micro-click adjustments from espresso to cold brew.',
     basePrice: 1250.0,
-    imageUrl: 'https://images.unsplash.com/photo-1585584114963-503344a119b0?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395572/cafego/menu/fbywjsjtcng7cmrtpy5x.jpg',
   ),
   const MenuItem(
     id: 'cafego-dripper-set',
@@ -342,7 +342,7 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: 'Fluted ceramic V-dripper and heatproof borosilicate glass server (600ml) for the ultimate brew ritual.',
     basePrice: 750.0,
-    imageUrl: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395555/cafego/menu/aqxm9folacf5dvthj4br.jpg',
   ),
   const MenuItem(
     id: 'cafego-canvas-tote',
@@ -350,6 +350,6 @@ final List<MenuItem> kDefaultMenuItems = [
     category: 'Merch',
     description: '16oz natural unbleached organic cotton canvas tote with reinforced handles and embroidered CafeGO emblem.',
     basePrice: 280.0,
-    imageUrl: 'https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=600&q=80',
+    imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395573/cafego/menu/cncoiugcs53phkl1lqed.jpg',
   ),
 ];

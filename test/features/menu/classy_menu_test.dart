@@ -29,12 +29,26 @@ void main() {
       expect(kDefaultMenuItems.where((e) => e.category == 'Merch').length, greaterThanOrEqualTo(5));
     });
 
-    test('All 37 menu products have real photography imageUrl assigned', () {
+    test('All 37 menu products have Cloudinary imageUrl assigned', () {
       expect(kDefaultMenuItems.length, 37);
       for (final item in kDefaultMenuItems) {
         expect(item.imageUrl, isNotNull, reason: '${item.name} should have an imageUrl');
         expect(item.imageUrl, isNotEmpty, reason: '${item.name} imageUrl should not be empty');
-        expect(item.imageUrl!.startsWith('http'), isTrue, reason: '${item.name} imageUrl should be a valid URL');
+        expect(
+          item.imageUrl!.startsWith('https://res.cloudinary.com/dtom7mrnv/'),
+          isTrue,
+          reason: '${item.name} imageUrl should be hosted on Cloudinary (got: ${item.imageUrl})',
+        );
+        expect(
+          item.imageUrl!.contains('unsplash.com'),
+          isFalse,
+          reason: '${item.name} should no longer reference Unsplash',
+        );
+        expect(
+          item.imageUrl!.startsWith('data:image'),
+          isFalse,
+          reason: '${item.name} should not use an inline base64 Data URI',
+        );
       }
     });
 
@@ -86,7 +100,7 @@ void main() {
         category: 'Hot Coffee',
         description: 'Test description',
         basePrice: 150,
-        imageUrl: 'https://images.unsplash.com/photo-1541167760496-1628856ab772',
+        imageUrl: 'https://res.cloudinary.com/dtom7mrnv/image/upload/v1796395551/cafego/menu/edrkxbq87e4bainlvwyg.jpg',
       );
 
       await tester.pumpWidget(

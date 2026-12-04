@@ -157,8 +157,12 @@
       const pin = document.getElementById('drvRiderPin');
       pin.style.left = (42 + p * 205) + 'px';
       pin.style.top = (76 - Math.sin(p * Math.PI) * 32) + 'px';
-      const remKm = Math.max(0.1, 1.4 * (1 - p)).toFixed(2);
-      document.getElementById('drvGpsPill').textContent = `📡 Live Tracker • ${remKm} km to drop-off`;
+      const baseRoadKm = Number(o.estimatedDistanceKm || 1.9);
+      const remKmNum = Math.max(0.1, Number((baseRoadKm * (1 - p)).toFixed(2)));
+      const remMins = Math.max(1, Math.ceil((remKmNum / 22) * 60));
+      document.getElementById('drvGpsPill').textContent = remKmNum <= 0.15
+        ? '📡 Live Tracker • Arriving at drop-off'
+        : `📡 Live Tracker • ${remKmNum.toFixed(1)} km (~${remMins} mins) to drop-off`;
 
       const isCodPending = o.paymentStatus === 'pending' && o.payment.toLowerCase().includes('cash');
       document.getElementById('payBox').innerHTML = isCodPending

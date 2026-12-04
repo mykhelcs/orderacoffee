@@ -3,17 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CafeGO Order — Presentation</title>
+  <title>CafeGO Order — Defense Presentation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,700;0,800;1,600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #ffffff;
-      --ink: #000000;
-      --muted: #4a4a4a;
-      --subtle: #737373;
-      --line: #000000;
-      --soft: #d4d4d4;
-      --surface: #f5f5f5;
-      --toolbar-h: 52px;
+      --espresso: #1A1412;
+      --espresso-card: #271E1B;
+      --coffee: #5A3825;
+      --crema: #D4A373;
+      --amber: #C98A4B;
+      --cream: #FAF7F2;
+      --surface: #FFFFFF;
+      --surface-warm: #F3EDE4;
+      --ink: #231714;
+      --muted: #5C4D46;
+      --border: #E5DCD2;
+      --toolbar-h: 56px;
     }
 
     * {
@@ -25,86 +32,116 @@
     html, body {
       width: 100%;
       height: 100dvh;
-      background: var(--bg);
+      background: var(--espresso);
       color: var(--ink);
-      font-family: "Segoe UI", Arial, Helvetica, sans-serif;
-      line-height: 1.4;
+      font-family: 'Figtree', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.45;
       overflow: hidden;
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Minimal Monochrome Toolbar */
+    /* Top Bar */
     .toolbar {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
       height: var(--toolbar-h);
-      background: #000000;
-      color: #ffffff;
+      background: rgba(20, 15, 14, 0.96);
+      border-bottom: 1px solid rgba(212, 163, 115, 0.2);
+      color: #F7F2EE;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 clamp(14px, 3vw, 36px);
+      padding: 0 clamp(16px, 3vw, 40px);
       z-index: 200;
       gap: 12px;
     }
 
-    .toolbar-title {
-      font-size: clamp(13px, 1.1vw, 15px);
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 20px;
+      font-weight: 800;
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--crema);
+    }
+
+    .brand-mark span { color: var(--crema); }
+
+    .progress-track {
+      position: fixed;
+      top: var(--toolbar-h);
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: rgba(212, 163, 115, 0.16);
+      z-index: 201;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 10%;
+      background: linear-gradient(90deg, var(--amber), var(--crema));
+      transition: width 0.25s ease;
     }
 
     .toolbar-controls {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
     }
 
     .toolbar button {
-      background: #000000;
-      color: #ffffff;
-      border: 1px solid #ffffff;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 600;
+      background: rgba(255, 255, 255, 0.07);
+      color: #F7F2EE;
+      border: 1px solid rgba(212, 163, 115, 0.28);
+      border-radius: 99px;
+      padding: 7px 14px;
+      font-family: 'Figtree', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 0.12s ease, color 0.12s ease;
+      transition: all 0.15s ease;
     }
 
     .toolbar button:hover:not(:disabled),
     .toolbar button.active-btn {
-      background: #ffffff;
-      color: #000000;
+      background: var(--crema);
+      color: var(--espresso);
+      border-color: var(--crema);
     }
 
     .toolbar button:disabled {
-      opacity: 0.35;
+      opacity: 0.32;
       cursor: not-allowed;
     }
 
     .slide-counter {
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      min-width: 58px;
+      color: var(--crema);
+      min-width: 62px;
       text-align: center;
+      font-variant-numeric: tabular-nums;
     }
 
-    /* Full-Viewport Maximized Presentation Stage */
+    /* Stage */
     .stage {
       position: fixed;
-      top: var(--toolbar-h);
+      top: calc(var(--toolbar-h) + 4px);
       left: 0;
       right: 0;
       bottom: 0;
-      background: var(--bg);
       overflow: hidden;
     }
 
@@ -117,85 +154,117 @@
       display: none;
       width: 100%;
       height: 100%;
-      background: var(--bg);
-      padding: clamp(24px, 4.5vh, 56px) clamp(24px, 6vw, 88px);
+      background: var(--cream);
+      padding: clamp(24px, 4.2vh, 52px) clamp(28px, 6vw, 92px);
       flex-direction: column;
       justify-content: space-between;
       overflow-y: auto;
+      animation: fadeUp 0.22s ease-out;
     }
 
     .slide.active {
       display: flex;
     }
 
-    /* Overview Grid Mode */
+    @keyframes fadeUp {
+      from { opacity: 0.45; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .slide.dark-slide {
+      background: radial-gradient(circle at 84% 18%, rgba(212, 163, 115, 0.16) 0%, transparent 45%),
+                  radial-gradient(circle at 12% 88%, rgba(90, 56, 37, 0.34) 0%, transparent 45%),
+                  linear-gradient(145deg, #171211 0%, #241B19 60%, #14100F 100%);
+      color: #F7F2EE;
+    }
+
+    /* Grid Overview */
     body.overview-mode {
       overflow-y: auto;
-      background: #e5e5e5;
+      background: #14100F;
     }
 
     body.overview-mode .stage {
       position: static;
-      margin-top: var(--toolbar-h);
+      margin-top: calc(var(--toolbar-h) + 4px);
       height: auto;
       padding: clamp(16px, 2.5vw, 32px);
-      background: #e5e5e5;
+      background: #14100F;
       overflow: visible;
     }
 
     body.overview-mode .deck {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
-      gap: 20px;
+      gap: 22px;
       height: auto;
     }
 
     body.overview-mode .slide {
       display: flex;
       height: auto;
-      min-height: 360px;
-      border: 2px solid var(--line);
+      min-height: 340px;
+      border-radius: 20px;
+      border: 1.5px solid rgba(212, 163, 115, 0.28);
       cursor: pointer;
     }
 
     body.overview-mode .slide:hover {
-      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+      box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45);
     }
 
     /* Header & Footer */
     .slide-header {
-      border-bottom: 2px solid var(--line);
-      padding-bottom: clamp(10px, 1.6vh, 18px);
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
-      gap: 16px;
+      gap: 18px;
+      padding-bottom: clamp(12px, 1.8vh, 18px);
+      border-bottom: 2px solid var(--border);
       flex-shrink: 0;
     }
 
+    .dark-slide .slide-header {
+      border-bottom-color: rgba(212, 163, 115, 0.22);
+    }
+
     .kicker {
-      font-size: clamp(11px, 0.9vw, 13px);
-      font-weight: 700;
+      font-size: clamp(13px, 1.05vw, 15px);
+      font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 0.16em;
-      color: var(--subtle);
+      letter-spacing: 0.14em;
+      color: var(--coffee);
       margin-bottom: 4px;
     }
 
+    .dark-slide .kicker { color: var(--crema); }
+
     .slide-title {
-      font-size: clamp(24px, 2.8vw, 40px);
+      font-size: clamp(30px, 3.4vw, 48px);
       font-weight: 800;
       letter-spacing: -0.025em;
-      line-height: 1.1;
+      line-height: 1.08;
+      color: var(--ink);
     }
 
+    .dark-slide .slide-title { color: #FFFFFF; }
+
     .slide-num {
-      font-size: clamp(12px, 1vw, 14px);
-      font-weight: 800;
-      border: 2px solid var(--line);
-      padding: 4px 12px;
-      font-variant-numeric: tabular-nums;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--coffee);
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 6px 14px;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dark-slide .slide-num {
+      background: rgba(212, 163, 115, 0.14);
+      border-color: rgba(212, 163, 115, 0.32);
+      color: var(--crema);
     }
 
     .slide-body {
@@ -203,301 +272,309 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: clamp(18px, 2.8vh, 34px);
-      padding: clamp(16px, 2.5vh, 28px) 0;
+      gap: clamp(18px, 2.8vh, 32px);
+      padding: clamp(16px, 2.4vh, 28px) 0;
     }
 
     .slide-footer {
-      border-top: 1px solid var(--soft);
-      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
       display: flex;
       justify-content: space-between;
-      font-size: clamp(11px, 0.85vw, 13px);
-      color: var(--subtle);
+      align-items: center;
+      font-size: clamp(13px, 0.95vw, 15px);
+      font-weight: 500;
+      color: var(--muted);
       flex-shrink: 0;
       gap: 12px;
       flex-wrap: wrap;
     }
 
+    .dark-slide .slide-footer {
+      border-top-color: rgba(212, 163, 115, 0.2);
+      color: rgba(247, 242, 238, 0.72);
+    }
+
     /* Title Slide */
-    .hero {
+    .hero-wrap {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: clamp(16px, 2.6vh, 28px);
+      gap: clamp(18px, 2.8vh, 30px);
       height: 100%;
     }
 
-    .badge {
-      display: inline-block;
+    .hero-badge {
+      display: inline-flex;
       align-self: flex-start;
-      border: 2px solid var(--line);
-      padding: 6px 14px;
-      font-size: clamp(11px, 0.9vw, 13px);
-      font-weight: 800;
-      letter-spacing: 0.14em;
+      background: rgba(212, 163, 115, 0.15);
+      border: 1px solid rgba(212, 163, 115, 0.4);
+      color: var(--crema);
+      padding: 8px 18px;
+      border-radius: 99px;
+      font-size: clamp(13px, 1vw, 15px);
+      font-weight: 700;
+      letter-spacing: 0.1em;
       text-transform: uppercase;
     }
 
     .hero-title {
-      font-size: clamp(44px, 6.5vw, 88px);
-      font-weight: 900;
-      letter-spacing: -0.04em;
-      line-height: 0.98;
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: clamp(56px, 7.6vw, 108px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 0.96;
+      color: #FFFFFF;
     }
 
-    .hero-sub {
-      font-size: clamp(20px, 2.2vw, 30px);
-      color: var(--muted);
+    .hero-title span { color: var(--crema); }
+
+    .hero-tagline {
+      font-family: 'Playfair Display', Georgia, serif;
       font-style: italic;
+      font-size: clamp(24px, 2.7vw, 38px);
+      color: var(--crema);
     }
 
     .hero-summary {
-      font-size: clamp(16px, 1.45vw, 22px);
-      max-width: 820px;
-      color: var(--ink);
+      font-size: clamp(19px, 1.75vw, 25px);
+      max-width: 880px;
+      color: rgba(247, 242, 238, 0.9);
+      line-height: 1.48;
     }
 
-    .strip {
+    .meta-strip {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      border: 2px solid var(--line);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
       margin-top: 8px;
     }
 
-    .strip-item {
-      padding: clamp(12px, 1.5vw, 20px);
-      border-right: 1.5px solid var(--line);
+    .meta-tile {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(212, 163, 115, 0.25);
+      border-radius: 18px;
+      padding: clamp(16px, 1.8vw, 24px);
     }
 
-    .strip-item:last-child {
-      border-right: none;
-    }
-
-    .strip-label {
-      font-size: 11px;
-      font-weight: 800;
+    .meta-label {
+      font-size: 13px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.1em;
-      color: var(--subtle);
-      margin-bottom: 4px;
+      color: var(--crema);
+      margin-bottom: 6px;
     }
 
-    .strip-val {
-      font-size: clamp(14px, 1.15vw, 17px);
+    .meta-val {
+      font-size: clamp(18px, 1.5vw, 23px);
       font-weight: 700;
+      color: #FFFFFF;
     }
 
-    /* Typography & Layout Blocks */
+    /* Typography & Cards */
     .lead {
-      font-size: clamp(17px, 1.65vw, 24px);
+      font-size: clamp(19px, 1.75vw, 25px);
       color: var(--muted);
-      max-width: 960px;
+      max-width: 980px;
       line-height: 1.42;
+      font-weight: 500;
     }
 
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: clamp(16px, 2.2vw, 30px);
+      gap: clamp(18px, 2.2vw, 28px);
     }
 
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: clamp(14px, 2vw, 26px);
-    }
-
-    .grid-4 {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: clamp(12px, 1.6vw, 22px);
+      gap: clamp(16px, 2vw, 26px);
     }
 
     .card {
-      border: 2px solid var(--line);
-      padding: clamp(16px, 2vw, 28px);
-      background: #ffffff;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .card-soft {
-      border: 1.5px solid var(--soft);
-      padding: clamp(16px, 2vw, 28px);
       background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      padding: clamp(20px, 2.2vw, 30px);
+      box-shadow: 0 8px 24px rgba(35, 23, 20, 0.05);
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
 
-    .card-dark {
-      border: 2px solid #000000;
-      padding: clamp(16px, 2vw, 28px);
-      background: #000000;
-      color: #ffffff;
+    .card-warm {
+      background: var(--surface-warm);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      padding: clamp(20px, 2.2vw, 30px);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
 
-    .card h3,
-    .card-soft h3 {
-      font-size: clamp(16px, 1.35vw, 21px);
+    .card-espresso {
+      background: var(--espresso-card);
+      border: 1.5px solid rgba(212, 163, 115, 0.28);
+      border-radius: 20px;
+      padding: clamp(20px, 2.2vw, 30px);
+      color: #F7F2EE;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card h3, .card-warm h3, .card-espresso h3 {
+      font-size: clamp(20px, 1.75vw, 26px);
       font-weight: 800;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
     }
 
-    .card p,
-    .card-soft p,
-    li {
-      font-size: clamp(14px, 1.18vw, 18px);
-      line-height: 1.45;
+    .card p, .card-warm p, .card-espresso p, li {
+      font-size: clamp(16.5px, 1.38vw, 21px);
+      line-height: 1.46;
+    }
+
+    .card p, .card-warm p { color: var(--muted); }
+    .card-espresso p { color: rgba(247, 242, 238, 0.86); }
+
+    .pill {
+      display: inline-flex;
+      align-self: flex-start;
+      background: var(--coffee);
+      color: #FFFFFF;
+      border-radius: 99px;
+      padding: 5px 13px;
+      font-size: 12.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .pill.soft {
+      background: rgba(90, 56, 37, 0.12);
+      color: var(--coffee);
+    }
+
+    .pill.gold {
+      background: rgba(212, 163, 115, 0.2);
+      color: var(--crema);
     }
 
     ul.points {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: clamp(8px, 1.2vh, 14px);
+      gap: 10px;
     }
 
     ul.points li {
       position: relative;
       padding-left: 20px;
+      color: var(--ink);
+    }
+
+    .card-espresso ul.points li {
+      color: rgba(247, 242, 238, 0.92);
     }
 
     ul.points li::before {
-      content: "▪";
+      content: "";
       position: absolute;
       left: 0;
-      font-weight: 800;
+      top: 0.54em;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
     }
 
-    .stat-num {
-      font-size: clamp(32px, 3.8vw, 56px);
-      font-weight: 900;
-      letter-spacing: -0.03em;
-      line-height: 1.0;
-    }
-
-    .stat-label {
-      font-size: clamp(12px, 0.95vw, 14px);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      opacity: 0.85;
-    }
-
-    .pill {
-      display: inline-block;
-      align-self: flex-start;
-      background: #000000;
-      color: #ffffff;
-      padding: 3px 9px;
-      font-size: 11px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-    }
-
-    .mono {
-      font-family: Consolas, "Courier New", monospace;
-      font-size: 0.9em;
-      background: var(--surface);
-      padding: 1px 6px;
-      border: 1px solid var(--soft);
-    }
-
-    /* Clean Pipeline Diagram */
+    /* Visual Flow Pipeline */
     .flow {
       display: flex;
-      align-items: center;
+      align-items: stretch;
       gap: 10px;
       flex-wrap: wrap;
     }
 
     .step {
       flex: 1 1 150px;
-      border: 2px solid #000000;
-      padding: clamp(14px, 1.8vw, 24px) 14px;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: clamp(16px, 1.8vw, 24px) 14px;
       text-align: center;
-      font-size: clamp(14px, 1.2vw, 18px);
-      font-weight: 800;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
     }
 
-    .step.solid {
-      background: #000000;
-      color: #ffffff;
+    .step strong {
+      font-size: clamp(17px, 1.4vw, 21px);
+      font-weight: 800;
+      color: var(--ink);
     }
 
     .step small {
-      display: block;
-      margin-top: 6px;
-      font-weight: 400;
-      font-size: 0.78em;
-      opacity: 0.82;
+      font-size: clamp(14px, 1.05vw, 16px);
+      color: var(--muted);
+      line-height: 1.35;
     }
 
-    .arrow {
-      font-size: 22px;
-      font-weight: 900;
+    .step.accent {
+      background: var(--coffee);
+      border-color: var(--coffee);
     }
 
-    /* Concise Table */
-    table {
-      width: 100%;
-      border-collapse: collapse;
+    .step.accent strong { color: #FFFFFF; }
+    .step.accent small { color: rgba(255, 255, 255, 0.88); }
+
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--amber);
     }
 
-    th, td {
-      border: 1.5px solid #000000;
-      padding: clamp(8px, 1.1vh, 13px) clamp(10px, 1.2vw, 16px);
-      text-align: left;
-      font-size: clamp(13px, 1.05vw, 16px);
+    .stat-num {
+      font-size: clamp(32px, 3.2vw, 46px);
+      font-weight: 800;
+      line-height: 1.05;
+      color: var(--coffee);
     }
 
-    th {
-      background: #000000;
-      color: #ffffff;
-      font-size: clamp(11px, 0.9vw, 13px);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-    }
-
-    tr:nth-child(even) td {
-      background: var(--surface);
+    .stat-label {
+      font-size: clamp(14px, 1.15vw, 17px);
+      font-weight: 700;
+      color: var(--muted);
     }
 
     /* Responsive Breakpoints */
     @media (max-width: 1024px) {
-      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .strip-item { border-bottom: 1.5px solid var(--line); }
-      .strip-item:nth-child(2n) { border-right: none; }
-      .strip-item:nth-last-child(-n+2) { border-bottom: none; }
+      .grid-3, .meta-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
-    @media (max-width: 680px) {
-      .toolbar button { padding: 5px 8px; font-size: 11px; }
-      .grid-2, .grid-3, .grid-4, .strip { grid-template-columns: 1fr; }
-      .strip-item { border-right: none; border-bottom: 1.5px solid var(--line); }
-      .strip-item:last-child { border-bottom: none; }
+    @media (max-width: 720px) {
+      .toolbar button { padding: 5px 10px; font-size: 11.5px; }
+      .grid-2, .grid-3, .meta-strip { grid-template-columns: 1fr; }
       .slide { justify-content: flex-start; }
       .slide-body { justify-content: flex-start; }
-      .arrow { display: none; }
+      .flow-arrow { display: none; }
     }
 
     @media print {
-      @page { size: landscape; margin: 0.35in; }
-      html, body { height: auto; overflow: visible; }
-      .toolbar { display: none !important; }
+      @page { size: landscape; margin: 0.3in; }
+      html, body { height: auto; overflow: visible; background: #ffffff; }
+      .toolbar, .progress-track { display: none !important; }
       .stage { position: static; overflow: visible; }
       .slide {
         display: flex !important;
         height: 92vh;
-        border: 2px solid #000000;
+        border: 1px solid #d4c8bc;
         page-break-after: always;
         break-after: page;
         overflow: hidden;
@@ -508,610 +585,396 @@
 </head>
 <body>
   <header class="toolbar">
-    <div class="toolbar-title">CafeGO Order</div>
+    <div class="brand-mark">
+      <div class="brand-dot"></div>
+      <div>Cafe<span>GO</span> Order</div>
+    </div>
     <div class="toolbar-controls">
       <button type="button" id="prevBtn">Prev</button>
-      <span class="slide-counter" id="slideCounter">01 / 16</span>
+      <span class="slide-counter" id="slideCounter">01 / 10</span>
       <button type="button" id="nextBtn">Next</button>
-      <button type="button" id="overviewBtn">All 16</button>
+      <button type="button" id="overviewBtn">Grid</button>
       <button type="button" id="fullscreenBtn">Fullscreen</button>
       <button type="button" id="printBtn">PDF</button>
     </div>
   </header>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
 
   <main class="stage">
     <div class="deck">
 
-      <!-- SLIDE 01 -->
-      <section class="slide active">
-        <div class="hero">
-          <span class="badge">Mobile Programming I · Final Defense</span>
-          <h1 class="hero-title">CafeGO Order</h1>
-          <p class="hero-sub">"Your daily comfort brew"</p>
+      <!-- SLIDE 01: TITLE -->
+      <section class="slide dark-slide active">
+        <div class="hero-wrap">
+          <span class="hero-badge">Mobile Programming I · Project Defense</span>
+          <h1 class="hero-title">Cafe<span>GO</span> Order</h1>
+          <p class="hero-tagline">"Your daily comfort brew"</p>
           <p class="hero-summary">
-            A real-time mobile ordering and coffeehouse operations platform built with Flutter and Firebase.
+            A real-time mobile ordering and coffeehouse operations platform built with Flutter and Firebase—connecting customers, baristas, store managers, and delivery drivers in one system.
           </p>
-          <div class="strip">
-            <div class="strip-item">
-              <div class="strip-label">Class &amp; Group</div>
-              <div class="strip-val">CS31A · Group 2</div>
+          <div class="meta-strip">
+            <div class="meta-tile">
+              <div class="meta-label">Class &amp; Group</div>
+              <div class="meta-val">CS31A · Group 2</div>
             </div>
-            <div class="strip-item">
-              <div class="strip-label">Instructor</div>
-              <div class="strip-val">Jayrek Tabasa</div>
+            <div class="meta-tile">
+              <div class="meta-label">Instructor</div>
+              <div class="meta-val">Jayrek Tabasa</div>
             </div>
-            <div class="strip-item">
-              <div class="strip-label">Stack</div>
-              <div class="strip-val">Flutter + Firebase</div>
-            </div>
-            <div class="strip-item">
-              <div class="strip-label">QA Status</div>
-              <div class="strip-val">185 Tests · 0 Lint</div>
+            <div class="meta-tile">
+              <div class="meta-label">Platform</div>
+              <div class="meta-val">Flutter + Firebase</div>
             </div>
           </div>
         </div>
         <div class="slide-footer">
           <span>Glenn Mykhel Gulfan · Ranela Esgana · Sean · Jayshan</span>
-          <span>Arrow Keys / Swipe · Press F for Fullscreen</span>
+          <span>Arrow Keys / Space · F for Fullscreen</span>
         </div>
       </section>
 
-      <!-- SLIDE 02 -->
+      <!-- SLIDE 02: PROBLEM STATEMENT -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">01 · The Problem</div>
+            <div class="kicker">01 · Problem Statement</div>
             <h2 class="slide-title">Why Traditional Shop Ordering Breaks Down</h2>
           </div>
-          <span class="slide-num">02 / 16</span>
+          <span class="slide-num">02 / 10</span>
         </div>
         <div class="slide-body">
-          <p class="lead">Manual counter tickets and chat messages fail during peak coffeehouse hours.</p>
+          <p class="lead">Manual counter tickets and social chat orders struggle during busy coffeehouse hours.</p>
           <div class="grid-2">
-            <div class="card-soft">
+            <div class="card">
               <h3>Long Physical Queues</h3>
-              <p>Walk-in bottlenecks slow down morning and afternoon rush periods.</p>
+              <p>Walk-in bottlenecks slow down service during morning and afternoon peak hours.</p>
             </div>
-            <div class="card-soft">
-              <h3>Drink Modifier Mistakes</h3>
-              <p>Wrong milk, sugar level, or missed add-ons from hasty notes and Messenger chats.</p>
+            <div class="card">
+              <h3>Drink Customization Errors</h3>
+              <p>Wrong milk, sugar level, or missed add-ons happen easily with handwritten notes and chat messages.</p>
             </div>
-            <div class="card-soft">
+            <div class="card">
               <h3>No Quick Reordering</h3>
-              <p>Regulars cannot repeat their custom drink in a single tap.</p>
+              <p>Regular customers have to repeat their full drink customization from scratch every visit.</p>
             </div>
-            <div class="card-soft">
+            <div class="card">
               <h3>Limited Store Visibility</h3>
-              <p>No instant view of sold-out items, active queue delays, or daily sales totals.</p>
+              <p>Management lacks an instant view of sold-out items, kitchen delays, and daily sales.</p>
             </div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order</span><span>02 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>02 / 10</span></div>
       </section>
 
-      <!-- SLIDE 03 -->
+      <!-- SLIDE 03: SOLUTION & OBJECTIVES -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">02 · The Solution</div>
+            <div class="kicker">02 · Our Solution</div>
             <h2 class="slide-title">One Synchronized Coffeehouse Ecosystem</h2>
           </div>
-          <span class="slide-num">03 / 16</span>
+          <span class="slide-num">03 / 10</span>
         </div>
         <div class="slide-body">
-          <p class="lead">Every order flows through one live Cloud Firestore state machine—from tap to cup.</p>
+          <p class="lead">CafeGO replaces scattered ordering with a structured, mistake-resistant system synced in real time.</p>
           <div class="grid-3">
             <div class="card">
               <span class="pill">Order Ahead</span>
-              <h3>Pickup · Dine-In · Delivery</h3>
-              <p>Customers customize drinks accurately with live price calculation before arriving.</p>
+              <h3>Accurate Drink Builder</h3>
+              <p>Customers choose size, milk, sugar, ice, and add-ons with instant price updates before arriving.</p>
             </div>
             <div class="card">
-              <span class="pill">Kitchen Sync</span>
-              <h3>FIFO Barista Queue</h3>
-              <p>Baristas receive structured drink specs in oldest-first order with prep timers.</p>
+              <span class="pill">Kitchen Queue</span>
+              <h3>Unified Barista Board</h3>
+              <p>Baristas receive every order oldest-first with clear modifiers so no ticket is ever lost.</p>
             </div>
-            <div class="card">
-              <span class="pill">Live Inventory</span>
-              <h3>Instant Stock Updates</h3>
-              <p>Sold-out switches update customer menus across devices immediately.</p>
+            <div class="card-espresso">
+              <span class="pill gold">Live Sync</span>
+              <h3>Instant Stock &amp; Security</h3>
+              <p>Sold-out switches update menus immediately, while role permissions keep shop data protected.</p>
             </div>
-          </div>
-          <div class="grid-4">
-            <div class="card-soft"><div class="stat-num">4</div><div class="stat-label">User Roles</div></div>
-            <div class="card-soft"><div class="stat-num">21</div><div class="stat-label">Screens Built</div></div>
-            <div class="card-soft"><div class="stat-num">&lt;2s</div><div class="stat-label">Snapshot Sync</div></div>
-            <div class="card-dark"><div class="stat-num">185</div><div class="stat-label">Passing Tests</div></div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order</span><span>03 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>03 / 10</span></div>
       </section>
 
-      <!-- SLIDE 04 -->
+      <!-- SLIDE 04: TARGET USERS -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">03 · Target Users (RBAC)</div>
-            <h2 class="slide-title">Four Role-Isolated Workspaces</h2>
+            <div class="kicker">03 · Target Users</div>
+            <h2 class="slide-title">Four Role-Based Workspaces</h2>
           </div>
-          <span class="slide-num">04 / 16</span>
+          <span class="slide-num">04 / 10</span>
         </div>
         <div class="slide-body">
           <div class="grid-2">
             <div class="card">
               <span class="pill">Customer</span>
-              <h3>Order &amp; Track</h3>
               <ul class="points">
-                <li>Customize drinks, pay via Cash or PayMongo</li>
-                <li>Track live 4-step order progress &amp; QR receipt</li>
-                <li>Save favorites, earn loyalty stamps, 1-tap reorder</li>
+                <li>Browse menu, customize drinks, and pay by Card, GCash/Maya, or Cash</li>
+                <li>Track live order progress, earn loyalty stamps, and reorder in one tap</li>
               </ul>
             </div>
             <div class="card">
-              <span class="pill">Staff / Barista</span>
-              <h3>Kitchen Display System (KDS)</h3>
+              <span class="pill">Barista / Staff</span>
               <ul class="points">
-                <li>View FIFO queue with modifiers &amp; elapsed timer</li>
-                <li>Advance order status in one tap</li>
-                <li>Collect cash via built-in Cashier change calculator</li>
+                <li>Manage the live Kitchen Display queue with preparation timers</li>
+                <li>Process counter cash payments and advance order status</li>
               </ul>
             </div>
             <div class="card">
               <span class="pill">Admin</span>
-              <h3>Store Management</h3>
               <ul class="points">
-                <li>Add, edit, price, and archive menu items + photos</li>
-                <li>Toggle sold-out availability in real time</li>
-                <li>Monitor daily sales revenue &amp; assign user roles</li>
+                <li>Add, edit, or hide menu items, prices, and photos</li>
+                <li>Toggle sold-out items instantly and monitor daily revenue</li>
               </ul>
             </div>
             <div class="card">
-              <span class="pill">Driver</span>
-              <h3>Delivery Courier</h3>
+              <span class="pill">Driver / Courier</span>
               <ul class="points">
-                <li>Claim delivery tickets without conflicts</li>
-                <li>View customer address, notes, and map coordinates</li>
-                <li>Collect COD and complete after kitchen marks Ready</li>
+                <li>Automatically view all ready delivery orders on one dashboard</li>
+                <li>Update live delivery route, contact customers, and collect cash</li>
               </ul>
             </div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order</span><span>04 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>04 / 10</span></div>
       </section>
 
-      <!-- SLIDE 05 -->
+      <!-- SLIDE 05: SCOPE & BOUNDARIES -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">04 · System Scope</div>
-            <h2 class="slide-title">Scope &amp; Project Boundaries</h2>
+            <div class="kicker">04 · Project Scope</div>
+            <h2 class="slide-title">Scope &amp; Intentional Boundaries</h2>
           </div>
-          <span class="slide-num">05 / 16</span>
+          <span class="slide-num">05 / 10</span>
         </div>
         <div class="slide-body">
           <div class="grid-2">
             <div class="card">
-              <h3>Included in Scope</h3>
+              <span class="pill">Included</span>
+              <h3>What CafeGO Covers</h3>
               <ul class="points">
-                <li><strong>Single-Shop Operations:</strong> Tailored exclusively for CafeGO coffeehouse workflows.</li>
-                <li><strong>Payments:</strong> Cash-on-Delivery, Pay-at-Counter, and PayMongo (GCash, Maya, Card + Sandbox Demo).</li>
-                <li><strong>Delivery Maps:</strong> Saved addresses &amp; coordinates via Leaflet (<span class="mono">flutter_map</span>).</li>
-                <li><strong>Platforms:</strong> Android API 28+ mobile app + Flutter Web build.</li>
+                <li>Single-branch coffeehouse ordering and operations</li>
+                <li>Pickup, Dine-In (with table number), and GPS-pinned Delivery</li>
+                <li>Cashless (Card, GCash, Maya) and Cash payments</li>
+                <li>Android mobile app and responsive web support</li>
               </ul>
             </div>
-            <div class="card-soft">
-              <h3>Intentional Boundaries</h3>
+            <div class="card-warm">
+              <span class="pill soft">Boundaries</span>
+              <h3>Out of Scope</h3>
               <ul class="points">
-                <li><strong>No Multi-Merchant Routing:</strong> Focused on one shop branch.</li>
-                <li><strong>No Hardware POS Terminal:</strong> Cashless runs digitally via PayMongo.</li>
-                <li><strong>No 3rd-Party Fleet APIs:</strong> Handled by in-house CafeGO couriers.</li>
-                <li><strong>Online Sync Required:</strong> Prevents ordering out-of-stock ingredients offline.</li>
+                <li>Multi-merchant or franchise marketplace routing</li>
+                <li>Physical card-swipe POS hardware terminals</li>
+                <li>Third-party courier dispatch services (Grab / Lalamove)</li>
+                <li>Offline ordering (internet required for live stock accuracy)</li>
               </ul>
             </div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order</span><span>05 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>05 / 10</span></div>
       </section>
 
-      <!-- SLIDE 06 -->
+      <!-- SLIDE 06: CUSTOMER JOURNEY -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">05 · Customer Core Flow</div>
-            <h2 class="slide-title">From Menu Discovery to Checkout (FR-01 – FR-07)</h2>
+            <div class="kicker">05 · Customer Experience</div>
+            <h2 class="slide-title">From Sign-Up to Sip</h2>
           </div>
-          <span class="slide-num">06 / 16</span>
+          <span class="slide-num">06 / 10</span>
         </div>
         <div class="slide-body">
           <div class="flow">
-            <div class="step">1. Auth &amp; OTP<small>Email/PW + PH Phone</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step">2. Menu Search<small>Category Chips &amp; Live Stock</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step">3. Customize<small>Size · Milk · Sugar · Ice</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step">4. Cart Review<small>Notes &amp; Live Totals</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step solid">5. Checkout<small>Pickup · Dine-in · Delivery</small></div>
+            <div class="step"><strong>1. Sign Up</strong><small>6-digit email verification &amp; Google Sign-In</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step"><strong>2. Browse</strong><small>Categories, search &amp; live availability</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step"><strong>3. Customize</strong><small>Size, milk, sugar, ice &amp; add-ons</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step"><strong>4. Checkout</strong><small>Pickup, Dine-In or Delivery</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step accent"><strong>5. Track &amp; Earn</strong><small>Live tracker, QR receipt &amp; stamps</small></div>
           </div>
           <div class="grid-3">
-            <div class="card-soft"><h3>Live Price Deltas</h3><p>Total updates immediately as add-ons and milk options change.</p></div>
-            <div class="card-soft"><h3>Strict Validation</h3><p>Validates PH <span class="mono">+63</span> phone format, table numbers, and delivery addresses.</p></div>
-            <div class="card-soft"><h3>Price Freezing</h3><p>Ordered item snapshots preserve exact prices on checkout.</p></div>
+            <div class="card-warm">
+              <h3>Smart Checkout &amp; Dynamic ETA</h3>
+              <p>Pickup skips time slots with live prep estimates; Delivery pins your map address and computes real-time road ETA (OSRM + item &amp; kitchen queue load).</p>
+            </div>
+            <div class="card-warm">
+              <h3>8-Stamp Loyalty</h3>
+              <p>Completed coffee orders earn digital stamps toward a free drink reward.</p>
+            </div>
+            <div class="card-warm">
+              <h3>1-Tap Reorder &amp; Rating</h3>
+              <p>Checks current stock before rebuilding past orders and collects 1–5 star feedback.</p>
+            </div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order · Functional Core</span><span>06 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>06 / 10</span></div>
       </section>
 
-      <!-- SLIDE 07 -->
+      <!-- SLIDE 07: OPERATIONS WORKSPACES -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">06 · Customer Retention &amp; Payments</div>
-            <h2 class="slide-title">Post-Order Tracking, Loyalty &amp; Cashless Extensions</h2>
+            <div class="kicker">06 · Shop &amp; Delivery Operations</div>
+            <h2 class="slide-title">Kitchen, Admin &amp; Driver Tools</h2>
           </div>
-          <span class="slide-num">07 / 16</span>
+          <span class="slide-num">07 / 10</span>
         </div>
         <div class="slide-body">
           <div class="grid-3">
             <div class="card">
-              <h3>Live Tracker &amp; QR Receipt</h3>
-              <p>4-step status stepper, countdown timer, early cancel option, and scannable receipt QR.</p>
+              <span class="pill">Kitchen Display</span>
+              <h3>Staff &amp; Cashier</h3>
+              <ul class="points">
+                <li>Oldest-first order queue with live prep timers</li>
+                <li>Cashier drawer with automatic change calculation</li>
+                <li>Safe order cancellation with reason and refund support</li>
+              </ul>
             </div>
             <div class="card">
-              <h3>8-Stamp Loyalty Card</h3>
-              <p>Completed coffee orders earn digital stamps toward a free drink voucher.</p>
+              <span class="pill">Admin Console</span>
+              <h3>Catalog &amp; Sales</h3>
+              <ul class="points">
+                <li>Manage orders cleanly across mobile and tablet</li>
+                <li>Update menu items, sold-out switches, and 100% Cloudinary-hosted catalog photos</li>
+                <li>Daily revenue totals and payment method breakdown</li>
+              </ul>
             </div>
-            <div class="card">
-              <h3>Favorites &amp; 1-Tap Reorder</h3>
-              <p>Checks current stock availability and rebuilds prior carts instantly.</p>
-            </div>
-            <div class="card-soft">
-              <h3>PayMongo + Demo Controls</h3>
-              <p>GCash, Maya, Card checkout sessions plus live demo authorization buttons for grading.</p>
-            </div>
-            <div class="card-soft">
-              <h3>1–5 Star Ratings</h3>
-              <p>Customers rate completed drinks directly into <span class="mono">ratings/{orderId}</span>.</p>
-            </div>
-            <div class="card-soft">
-              <h3>Daily Sales Analytics</h3>
-              <p>Admin dashboard tracks daily order volume, revenue, and payment split.</p>
+            <div class="card-espresso">
+              <span class="pill gold">Driver App</span>
+              <h3>Live Delivery</h3>
+              <ul class="points">
+                <li>Ready delivery orders appear automatically</li>
+                <li>One-tap <em>Out for Delivery</em>, live GPS tracking, and remaining travel ETA</li>
+                <li>Click-to-call customer and cash-on-delivery collection</li>
+              </ul>
             </div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order · FR-08 – FR-21</span><span>07 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>07 / 10</span></div>
       </section>
 
-      <!-- SLIDE 08 -->
+      <!-- SLIDE 08: ORDER LIFECYCLE -->
       <section class="slide">
         <div class="slide-header">
           <div>
             <div class="kicker">07 · Order Lifecycle</div>
-            <h2 class="slide-title">Deterministic Order State Machine</h2>
+            <h2 class="slide-title">Real-Time Order Progression</h2>
           </div>
-          <span class="slide-num">08 / 16</span>
+          <span class="slide-num">08 / 10</span>
         </div>
         <div class="slide-body">
           <div class="flow">
-            <div class="step">RECEIVED<small>New order placed · Customer cancel allowed here</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step">PREPARING<small>Barista active · Countdown timer running</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step">READY<small>Ready at counter · Driver unlocked to complete</small></div>
-            <span class="arrow">&rarr;</span>
-            <div class="step solid">COMPLETED<small>Handed off / Paid · Loyalty stamp granted</small></div>
+            <div class="step"><strong>Order Placed</strong><small>Confirmed &amp; sent to kitchen</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step"><strong>Preparing</strong><small>Barista crafting drinks</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step"><strong>Ready</strong><small>Counter pickup or courier queue</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step"><strong>Out for Delivery</strong><small>Live rider GPS &amp; distance countdown</small></div>
+            <span class="flow-arrow">&rarr;</span>
+            <div class="step accent"><strong>Completed</strong><small>Delivered &amp; loyalty stamp earned</small></div>
           </div>
           <div class="grid-2">
-            <div class="card-soft">
-              <h3>Safe Cancellation Rule</h3>
-              <p>Customers may cancel only while status is <span class="mono">received</span>. Once barista preparation starts, cancellations are blocked.</p>
+            <div class="card">
+              <h3>Status-Aware Dynamic ETA</h3>
+              <p>ETA combines road distance (OSRM + fallback), item count, and active branch queue—dropping prep once picked up and counting down live to <em>Arriving now</em>.</p>
             </div>
-            <div class="card-soft">
-              <h3>No Invalid Jumps</h3>
-              <p>Both app logic and Firestore Security Rules enforce monotonic state progression and reject illegal transitions.</p>
+            <div class="card">
+              <h3>Fair Cancellation Rules</h3>
+              <p>Customers can cancel only before preparation begins; once baristas start crafting, cancellations are locked.</p>
             </div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order · Real-Time Synchronization</span><span>08 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>08 / 10</span></div>
       </section>
 
-      <!-- SLIDE 09 -->
+      <!-- SLIDE 09: ARCHITECTURE -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">08 · Navigation &amp; Guards</div>
-            <h2 class="slide-title">Declarative Role-Based Routing (<span class="mono">GoRouter</span>)</h2>
+            <div class="kicker">08 · Technical Architecture</div>
+            <h2 class="slide-title">Built for Speed, Clarity &amp; Security</h2>
           </div>
-          <span class="slide-num">09 / 16</span>
+          <span class="slide-num">09 / 10</span>
         </div>
         <div class="slide-body">
-          <p class="lead"><span class="mono">RouterNotifier</span> listens to Riverpod <span class="mono">authProvider</span> and redirects users automatically.</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Auth / Role State</th>
-                <th>Allowed Workspace</th>
-                <th>Blocked &amp; Redirected Automatically</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Signed Out</strong></td>
-                <td class="mono">/landing, /login</td>
-                <td>All private customer, staff, admin, and driver routes</td>
-              </tr>
-              <tr>
-                <td><strong>Unverified Email</strong></td>
-                <td class="mono">/verify-email</td>
-                <td>Main app access blocked until 6-digit OTP passes</td>
-              </tr>
-              <tr>
-                <td><strong>Customer</strong></td>
-                <td class="mono">/, /cart, /tracking/:id, /profile</td>
-                <td>Strict redirect away from <span class="mono">/staff</span>, <span class="mono">/admin</span>, <span class="mono">/driver</span></td>
-              </tr>
-              <tr>
-                <td><strong>Staff / Admin / Driver</strong></td>
-                <td class="mono">/staff · /admin · /driver</td>
-                <td>Lands straight on assigned operations console</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="slide-footer"><span>CafeGO Order · Navigation Architecture</span><span>09 / 16</span></div>
-      </section>
-
-      <!-- SLIDE 10 -->
-      <section class="slide">
-        <div class="slide-header">
-          <div>
-            <div class="kicker">09 · UI &amp; Screen Coverage</div>
-            <h2 class="slide-title">21 Implemented Screens &amp; Warm Coffee Design System</h2>
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill">Application Layer</span>
+              <h3>Flutter Cross-Platform App</h3>
+              <ul class="points">
+                <li>Clean separation between user screens, business logic, and data access</li>
+                <li>Automatic role-based routing directs each user only to their workspace</li>
+                <li>Responsive warm coffee interface with Light and Espresso Dark modes</li>
+              </ul>
+            </div>
+            <div class="card">
+              <span class="pill">Cloud, Maps &amp; Media</span>
+              <h3>Firebase, Cloudinary &amp; OSRM</h3>
+              <ul class="points">
+                <li>Real-time cloud database syncs menu, orders, ETA snapshots, and sales across devices</li>
+                <li>All 34 menu images hosted exclusively on Cloudinary (zero external stock links or base64 bloat)</li>
+                <li>Free OSRM road routing + deterministic fallback powers live distance-based delivery ETA</li>
+              </ul>
+            </div>
           </div>
-          <span class="slide-num">10 / 16</span>
-        </div>
-        <div class="slide-body">
           <div class="grid-3">
-            <div class="card">
-              <span class="pill">13 Auth &amp; Customer Screens</span>
-              <p>Login, Sign Up, Email OTP, Menu Home, Customization Sheet, Cart, Checkout, Order Tracker, QR Receipt, History, Favorites, Profile, Loyalty Card.</p>
-            </div>
-            <div class="card">
-              <span class="pill">8 Operations Screens</span>
-              <p>Admin Dashboard, Menu Table, Item Form + Upload, Sold-Out Switch, Daily Sales Summary, Staff KDS Queue, Driver Queue, Driver Map Detail.</p>
-            </div>
-            <div class="card-soft">
-              <span class="pill">App Design Tokens</span>
-              <p>Primary <span class="mono">#5A3825 / #D4A373</span> · Crema <span class="mono">#D49755</span> · Canvas <span class="mono">#F9F6F0 / #231F20</span>.<br/>Fonts: <strong>Bricolage Grotesque</strong>, <strong>Playfair Display</strong>, <strong>Figtree</strong>.</p>
-            </div>
-          </div>
-          <div class="card-soft">
-            <p><strong>Accessibility &amp; Ergonomics:</strong> Material Design 3 Light &amp; Dark support, sticky thumb-zone CTAs, &ge;44&times;44px tap targets, WCAG AA &ge;4.5:1 text contrast, and shimmer loading states.</p>
+            <div class="card-warm"><div class="stat-num">&lt; 2s</div><div class="stat-label">Real-Time Order Sync</div></div>
+            <div class="card-warm"><div class="stat-num">310+</div><div class="stat-label">Passing Automated Tests</div></div>
+            <div class="card-warm"><div class="stat-num">100%</div><div class="stat-label">Cloudinary-Hosted Menu</div></div>
           </div>
         </div>
-        <div class="slide-footer"><span>CafeGO Order · Screens 01–21 &amp; Design System</span><span>10 / 16</span></div>
+        <div class="slide-footer"><span>CafeGO Order</span><span>09 / 10</span></div>
       </section>
 
-      <!-- SLIDE 11 -->
-      <section class="slide">
+      <!-- SLIDE 10: TEAM & CLOSING -->
+      <section class="slide dark-slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">10 · Software Architecture</div>
-            <h2 class="slide-title">Technology Stack &amp; Clean Layered Structure</h2>
+            <div class="kicker">09 · Team &amp; Live Demo</div>
+            <h2 class="slide-title">Group 2 · Ready for Demonstration</h2>
           </div>
-          <span class="slide-num">11 / 16</span>
+          <span class="slide-num">10 / 10</span>
         </div>
         <div class="slide-body">
           <div class="grid-2">
-            <div class="card">
-              <h3>Core Stack</h3>
-              <ul class="points">
-                <li><strong>App:</strong> Dart 3.5+ &amp; Flutter (Material Design 3)</li>
-                <li><strong>State &amp; Routing:</strong> <span class="mono">flutter_riverpod</span> + <span class="mono">go_router</span></li>
-                <li><strong>Cloud:</strong> Firebase Auth, Firestore, Storage, FCM</li>
-                <li><strong>Utilities:</strong> <span class="mono">flutter_map</span>, <span class="mono">qr_flutter</span>, <span class="mono">mailer</span>, <span class="mono">crypto</span></li>
-              </ul>
+            <div class="card-espresso">
+              <span class="pill gold">Glenn Mykhel Gulfan</span>
+              <h3>Project Lead &amp; Backend</h3>
+              <p>System architecture, Firebase security rules, order workflow, and payment integration.</p>
             </div>
-            <div class="card-soft">
-              <h3>Strict Separation of Layers</h3>
-              <ul class="points">
-                <li><span class="mono">lib/backend/models</span> — Typed immutable data classes</li>
-                <li><span class="mono">lib/backend/repositories</span> — All Firebase reads/writes</li>
-                <li><span class="mono">lib/backend/services</span> — PayMongo, SMTP, SHA-256 hashing</li>
-                <li><span class="mono">lib/frontend</span> — UI features &amp; Riverpod providers only</li>
-              </ul>
+            <div class="card-espresso">
+              <span class="pill gold">Ranela Esgana</span>
+              <h3>Auth &amp; Profile Lead</h3>
+              <p>Account sign-up, email verification, user profiles, saved addresses, and favorites.</p>
             </div>
-          </div>
-        </div>
-        <div class="slide-footer"><span>CafeGO Order · Section 5.1 &amp; 5.4</span><span>11 / 16</span></div>
-      </section>
-
-      <!-- SLIDE 12 -->
-      <section class="slide">
-        <div class="slide-header">
-          <div>
-            <div class="kicker">11 · Data Architecture</div>
-            <h2 class="slide-title">Cloud Firestore NoSQL Schema</h2>
-          </div>
-          <span class="slide-num">12 / 16</span>
-        </div>
-        <div class="slide-body">
-          <table>
-            <thead>
-              <tr>
-                <th>Collection</th>
-                <th>Purpose</th>
-                <th>Access Isolation</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="mono">users/{uid}</td>
-                <td>Profile, role, favorites, loyalty stamps, saved addresses</td>
-                <td>Owner read/write · Admin role control</td>
-              </tr>
-              <tr>
-                <td class="mono">menu/{itemId}</td>
-                <td>Catalog items, pricing deltas, photos, stock flags</td>
-                <td>Public read · Staff &amp; Admin write</td>
-              </tr>
-              <tr>
-                <td class="mono">orders/{orderId}</td>
-                <td>Frozen items, totals, fulfillment, payment &amp; live status</td>
-                <td>Owner create/read · Staff/Driver scoped updates</td>
-              </tr>
-              <tr>
-                <td class="mono">sales / ratings</td>
-                <td>Daily gross revenue rollups &amp; 1–5 star order feedback</td>
-                <td>Staff/Admin sales read · Customer ratings</td>
-              </tr>
-              <tr>
-                <td class="mono">email_verifications / mail</td>
-                <td>Salted SHA-256 OTP hashes (<span class="mono">codeHash</span>) &amp; SMTP mail docs</td>
-                <td>Verified schema rules · Zero plaintext codes</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="slide-footer"><span>CafeGO Order · Firebase Cloud Infrastructure</span><span>12 / 16</span></div>
-      </section>
-
-      <!-- SLIDE 13 -->
-      <section class="slide">
-        <div class="slide-header">
-          <div>
-            <div class="kicker">12 · Penetration Test Audit</div>
-            <h2 class="slide-title">Security Hardening Applied for Final Release</h2>
-          </div>
-          <span class="slide-num">13 / 16</span>
-        </div>
-        <div class="slide-body">
-          <div class="grid-2">
-            <div class="card">
-              <h3>Auth &amp; Transport Security</h3>
-              <ul class="points">
-                <li><strong>Hashed OTPs:</strong> Replaced plaintext OTP storage with salted 64-char SHA-256 <span class="mono">codeHash</span>.</li>
-                <li><strong>No Auto-Admin Startup:</strong> Removed silent admin auto-login from <span class="mono">main.dart</span> and hardcoded fallback password.</li>
-                <li><strong>TLS Enforced:</strong> Custom SMTP now sets <span class="mono">allowInsecure: false</span>.</li>
-                <li><strong>Release Guards:</strong> Lookalike admin domains rejected; Google dev popup hidden in release builds.</li>
-              </ul>
+            <div class="card-espresso">
+              <span class="pill gold">Sean</span>
+              <h3>Customer Experience</h3>
+              <p>Menu catalog, live drink customization, shopping cart, checkout flow, and app theme.</p>
             </div>
-            <div class="card">
-              <h3>Orders &amp; Payment Protection</h3>
-              <ul class="points">
-                <li><strong>PayMongo Reference Match:</strong> Pre-allocates Firestore order ID before creating checkout sessions.</li>
-                <li><strong>Rule Tamper Guards:</strong> New orders cannot force <span class="mono">paid</span>; cancel edits only <span class="mono">status</span> &amp; <span class="mono">updatedAt</span>.</li>
-                <li><strong>Anti-Hijack Delivery:</strong> Drivers cannot steal claimed orders or mark non-cash orders paid.</li>
-                <li><strong>Live Demo Preserved:</strong> Sandbox <em>Authorize Payment Now</em> / <em>PAY</em> controls remain active for demo.</li>
-              </ul>
+            <div class="card-espresso">
+              <span class="pill gold">Jayshan</span>
+              <h3>Operations &amp; Documentation</h3>
+              <p>Staff kitchen queue, admin catalog and sales summary, and project documentation.</p>
             </div>
           </div>
-        </div>
-        <div class="slide-footer"><span>Verified by Pentest TDD Checks · final_audit_test.dart</span><span>13 / 16</span></div>
-      </section>
-
-      <!-- SLIDE 14 -->
-      <section class="slide">
-        <div class="slide-header">
-          <div>
-            <div class="kicker">13 · Quality Assurance</div>
-            <h2 class="slide-title">QA Bug Fixes &amp; 185 Passing Automated Tests</h2>
-          </div>
-          <span class="slide-num">14 / 16</span>
-        </div>
-        <div class="slide-body">
-          <div class="grid-4">
-            <div class="card-dark"><div class="stat-num">185</div><div class="stat-label">All Tests Passed</div></div>
-            <div class="card"><div class="stat-num">0</div><div class="stat-label">Analyzer Issues</div></div>
-            <div class="card"><div class="stat-num">8</div><div class="stat-label">New Audit Tests</div></div>
-            <div class="card"><div class="stat-num">100%</div><div class="stat-label">TDD Verified</div></div>
-          </div>
-          <div class="grid-2">
-            <div class="card-soft">
-              <h3>Functional Safeguards Added</h3>
-              <ul class="points">
-                <li>Rejects invalid <span class="mono">qty &lt;= 0</span> in <span class="mono">CartNotifier.addLine()</span></li>
-                <li>Blocks driver completion until kitchen marks <span class="mono">ready</span></li>
-              </ul>
-            </div>
-            <div class="card-soft">
-              <h3>UI Resilience &amp; CI Stability</h3>
-              <ul class="points">
-                <li><span class="mono">try/catch</span> SnackBar error handling in Staff, Driver, Admin &amp; Tracking</li>
-                <li>GitHub Actions deploy preserves <span class="mono">docs/presentation.html</span> &amp; <span class="mono">.docx</span></li>
-              </ul>
-            </div>
+          <div class="card-espresso" style="text-align:center; padding: clamp(18px, 2.4vh, 28px);">
+            <h3 style="font-family:'Playfair Display', serif; font-size: clamp(24px, 2.5vw, 34px); color: var(--crema);">Thank You · Questions &amp; Live Demo</h3>
+            <p style="margin-top:4px;">CS31A · Mobile Programming I · Instructor: Jayrek Tabasa</p>
           </div>
         </div>
-        <div class="slide-footer"><span>Verified via flutter analyze &amp; flutter test</span><span>14 / 16</span></div>
-      </section>
-
-      <!-- SLIDE 15 -->
-      <section class="slide">
-        <div class="slide-header">
-          <div>
-            <div class="kicker">14 · Team Organization</div>
-            <h2 class="slide-title">Team Ownership &amp; 8-Week Delivery Milestones</h2>
-          </div>
-          <span class="slide-num">15 / 16</span>
+        <div class="slide-footer">
+          <span>CafeGO Order — "Your daily comfort brew"</span>
+          <span>10 / 10</span>
         </div>
-        <div class="slide-body">
-          <div class="grid-2">
-            <div class="card">
-              <h3>Group 2 Contributors</h3>
-              <ul class="points">
-                <li><strong>Glenn Mykhel Gulfan</strong> — Lead &amp; Backend, Firebase Rules, PayMongo, KDS, CI/CD</li>
-                <li><strong>Ranela Esgana</strong> — Auth, OTP Verification, Profiles, Addresses &amp; Favorites</li>
-                <li><strong>Sean</strong> — Customer UI/UX, Drink Customizer, Cart, Checkout &amp; Theme</li>
-                <li><strong>Jayshan</strong> — Admin Catalog, KDS Support, QA Suite &amp; Documentation</li>
-              </ul>
-            </div>
-            <div class="card-soft">
-              <h3>Project Timeline</h3>
-              <ul class="points">
-                <li><strong>Weeks 1–2:</strong> Proposal, scope &amp; Firebase architecture</li>
-                <li><strong>Weeks 3–4:</strong> UI prototype, Flutter scaffold &amp; auth</li>
-                <li><strong>Weeks 5–7:</strong> All 4 RBAC workspaces &amp; PayMongo</li>
-                <li><strong>Week 8+:</strong> Security audit, QA fixes, 185 TDD tests &amp; defense</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-        <div class="slide-footer"><span>CafeGO Order · Section 6.1 – 6.3</span><span>15 / 16</span></div>
-      </section>
-
-      <!-- SLIDE 16 -->
-      <section class="slide">
-        <div class="slide-header">
-          <div>
-            <div class="kicker">15 · Final Readiness</div>
-            <h2 class="slide-title">Ready for Live System Demonstration</h2>
-          </div>
-          <span class="slide-num">16 / 16</span>
-        </div>
-        <div class="slide-body">
-          <div class="grid-3">
-            <div class="card-dark">
-              <span class="pill">Functional System</span>
-              <h3>End-to-End Flow</h3>
-              <p>Live Customer checkout, PayMongo sandbox demo, Staff KDS prep, Admin catalog control, and Driver delivery.</p>
-            </div>
-            <div class="card">
-              <h3>Security Hardened</h3>
-              <p>Hashed OTPs, strict Firestore rules, TLS SMTP, role guards, and zero hardcoded admin credentials.</p>
-            </div>
-            <div class="card">
-              <h3>Quality Verified</h3>
-              <p>0 static analyzer warnings and 185 deterministic automated tests passing prior to submission.</p>
-            </div>
-          </div>
-          <div class="card-soft" style="text-align: center;">
-            <h3>Thank You · Questions &amp; Live Demo Walkthrough</h3>
-            <p>Group 2 · Section CS31A · Mobile Programming I</p>
-          </div>
-        </div>
-        <div class="slide-footer"><span>CafeGO Order — Final Presentation</span><span>16 / 16</span></div>
       </section>
 
     </div>
@@ -1121,6 +984,7 @@
     (function () {
       const slides = Array.from(document.querySelectorAll('.slide'));
       const counter = document.getElementById('slideCounter');
+      const progressFill = document.getElementById('progressFill');
       const prevBtn = document.getElementById('prevBtn');
       const nextBtn = document.getElementById('nextBtn');
       const overviewBtn = document.getElementById('overviewBtn');
@@ -1135,6 +999,7 @@
       function render() {
         slides.forEach((s, i) => s.classList.toggle('active', i === current));
         counter.textContent = pad(current + 1) + ' / ' + pad(slides.length);
+        progressFill.style.width = (((current + 1) / slides.length) * 100).toFixed(2) + '%';
         prevBtn.disabled = current === 0;
         nextBtn.disabled = current === slides.length - 1;
         if (!document.body.classList.contains('overview-mode')) {

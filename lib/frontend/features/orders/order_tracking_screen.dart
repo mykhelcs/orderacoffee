@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -11,6 +12,7 @@ import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/services/delivery_eta_calculator.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/backend/services/paymongo_service.dart';
 import 'package:orderacoffee/backend/services/receipt_email_service.dart';
@@ -42,6 +44,28 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   bool _ratingShown = false;
   bool _stampClaimRequested = false;
+  RouteMetrics? _resolvedRoute;
+  String? _resolvedRouteKey;
+  int _routeRequestSeq = 0;
+
+  static String _buildRouteKey(LatLng origin, LatLng dest) =>
+      '${origin.latitude.toStringAsFixed(4)},${origin.longitude.toStringAsFixed(4)}'
+      '->${dest.latitude.toStringAsFixed(4)},${dest.longitude.toStringAsFixed(4)}';
+
+  void _maybeResolveRoadRoute(LatLng origin, LatLng dest) {
+    final key = _buildRouteKey(origin, dest);
+    if (_resolvedRouteKey == key) return;
+    _resolvedRouteKey = key;
+    final seq = ++_routeRequestSeq;
+    unawaited(
+      ref.read(locationServiceProvider).fetchRoadRoute(origin, dest).then((m) {
+        if (!mounted || seq != _routeRequestSeq) return;
+        setState(() {
+          _resolvedRoute = m;
+        });
+      }),
+    );
+  }
 
   @override
   void initState() {
@@ -144,6 +168,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     _maybeClaimStamp(orderAsync.valueOrNull);
     _maybeScheduleRatingSheet(orderAsync.valueOrNull);
     final menuItems = ref.watch(menuStreamProvider).valueOrNull ?? [];
+    final allOrders =
+        ref.watch(allOrdersStreamProvider).valueOrNull ?? const <Order>[];
 
     return Scaffold(
       backgroundColor: bgCanvas,
@@ -218,6 +244,42 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   : null);
 
           final isPickup = order.type == OrderType.pickup;
+
+          final etaOrigin = (order.status == OrderStatus.outForDelivery &&
+                  riderCoords != null)
+              ? riderCoords
+              : branchCoords;
+
+          RouteMetrics? effectiveRoute;
+          if (order.type == OrderType.delivery && customerCoords != null) {
+            final routeKey = _buildRouteKey(etaOrigin, customerCoords);
+            if (order.status != OrderStatus.completed &&
+                order.status != OrderStatus.cancelled) {
+              _maybeResolveRoadRoute(etaOrigin, customerCoords);
+            }
+            if (_resolvedRoute != null && _resolvedRouteKey == routeKey) {
+              effectiveRoute = _resolvedRoute;
+            } else {
+              effectiveRoute = DeliveryEtaCalculator.estimateRouteFallback(
+                etaOrigin,
+                customerCoords,
+              );
+            }
+          }
+
+          final activeQueue = DeliveryEtaCalculator.countActiveBranchQueue(
+            allOrders,
+            branchId: order.branchId,
+            excludeOrderId: order.id,
+          );
+          final etaEstimate = DeliveryEtaCalculator.computeEstimate(
+            type: order.type,
+            status: order.status,
+            itemCount: order.totalItemQuantity,
+            activeQueueCount: activeQueue,
+            route: effectiveRoute,
+            now: DateTime.now(),
+          );
 
           Widget buildOrderContent(
             ScrollController? scrollController, {
@@ -700,7 +762,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                               ? 'Counter Pickup'
                               : order.type == OrderType.dineIn
                                   ? (order.tableNo ?? 'Open Seating')
-                                  : '15–20 mins',
+                                  : etaEstimate.headline,
+                          key: const Key('tracking_eta_headline'),
                           style: GoogleFonts.figtree(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
@@ -708,6 +771,21 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                             letterSpacing: -0.5,
                           ),
                         ),
+                        if (order.status != OrderStatus.completed &&
+                            order.status != OrderStatus.cancelled) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            order.type == OrderType.delivery
+                                ? '${etaEstimate.distanceKm.toStringAsFixed(1)} km away • Est. arrival ${DateFormat('h:mm a').format(etaEstimate.estimatedArrivalAt)}'
+                                : 'Estimated prep: ${etaEstimate.headline}',
+                            key: const Key('tracking_eta_meta'),
+                            style: GoogleFonts.figtree(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.crema,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 4),
                         Text(
                           _statusSubtitle(order),
@@ -1344,6 +1422,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                       order.branchName ?? LocationService.defaultBranch.name,
                   customerLocation: customerCoords,
                   riderLocation: riderCoords,
+                  routeWaypoints: effectiveRoute?.waypoints,
+                  distanceOverrideKm: effectiveRoute?.distanceKm,
+                  etaOverrideMinutes: etaEstimate.totalMinutes,
+                  includePrepInEta: order.status == OrderStatus.received ||
+                      order.status == OrderStatus.preparing,
                   showRider: order.type == OrderType.delivery &&
                       (order.status == OrderStatus.ready ||
                           order.status == OrderStatus.outForDelivery ||

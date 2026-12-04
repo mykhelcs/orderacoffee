@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:orderacoffee/backend/services/delivery_eta_calculator.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 
@@ -24,6 +25,10 @@ class LiveOrderMap extends StatefulWidget {
     this.showRider = false,
     this.height = 220,
     this.borderRadius,
+    this.routeWaypoints,
+    this.distanceOverrideKm,
+    this.etaOverrideMinutes,
+    this.includePrepInEta,
     this.onLocationPicked,
     this.onUseMyLocation,
   });
@@ -35,6 +40,10 @@ class LiveOrderMap extends StatefulWidget {
   final bool showRider;
   final double height;
   final BorderRadius? borderRadius;
+  final List<LatLng>? routeWaypoints;
+  final double? distanceOverrideKm;
+  final int? etaOverrideMinutes;
+  final bool? includePrepInEta;
   final ValueChanged<LatLng>? onLocationPicked;
   final VoidCallback? onUseMyLocation;
 
@@ -72,26 +81,36 @@ class _LiveOrderMapState extends State<LiveOrderMap> {
     final brownAccent =
         isDark ? const Color(0xFFD4A373) : const Color(0xFF3B2314);
 
-    final waypoints = widget.customerLocation != null
-        ? LocationService.generateRouteWaypoints(
-            widget.branchLocation,
-            _effectiveCustomer,
-          )
-        : <LatLng>[widget.branchLocation];
+    final waypoints = (widget.routeWaypoints != null &&
+            widget.routeWaypoints!.length >= 2)
+        ? widget.routeWaypoints!
+        : (widget.customerLocation != null
+            ? LocationService.generateRouteWaypoints(
+                widget.branchLocation,
+                _effectiveCustomer,
+              )
+            : <LatLng>[widget.branchLocation]);
 
-    final distanceKm = widget.customerLocation != null
-        ? LocationService.computeDistanceKm(
-            widget.riderLocation ?? widget.branchLocation,
+    final includePrep = widget.includePrepInEta ?? !widget.showRider;
+    final routeOrigin = widget.riderLocation ?? widget.branchLocation;
+    final fallbackRoute = widget.customerLocation != null
+        ? DeliveryEtaCalculator.estimateRouteFallback(
+            routeOrigin,
             _effectiveCustomer,
           )
-        : 0.0;
+        : null;
 
-    final etaMins = widget.customerLocation != null
-        ? LocationService.computeEtaMinutes(
-            widget.riderLocation ?? widget.branchLocation,
-            _effectiveCustomer,
-          )
-        : 10;
+    final distanceKm = widget.distanceOverrideKm ??
+        (fallbackRoute?.distanceKm ?? 0.0);
+
+    final etaMins = widget.etaOverrideMinutes ??
+        (widget.customerLocation != null
+            ? LocationService.computeEtaMinutes(
+                routeOrigin,
+                _effectiveCustomer,
+                includePrepTime: includePrep,
+              )
+            : 0);
 
     return Container(
       height: widget.height,
@@ -257,7 +276,7 @@ class _LiveOrderMapState extends State<LiveOrderMap> {
                   const SizedBox(width: 6),
                   Text(
                     widget.customerLocation != null
-                        ? '$distanceKm km • ~$etaMins mins'
+                        ? '${distanceKm.toStringAsFixed(1)} km • ${etaMins <= 1 ? 'Arriving' : '~$etaMins mins'}'
                         : widget.branchName,
                     style: GoogleFonts.figtree(
                       fontSize: 11.5,
