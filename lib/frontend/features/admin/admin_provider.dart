@@ -1,13 +1,10 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:latlong2/latlong.dart';
-import 'package:orderacoffee/backend/models/app_notification.dart';
 import 'package:orderacoffee/backend/models/menu_item.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/backend/repositories/order_repository.dart';
 import 'package:orderacoffee/backend/repositories/reports_repository.dart';
-import 'package:orderacoffee/backend/services/location_service.dart';
 import '../auth/auth_provider.dart';
 import '../menu/menu_provider.dart';
 import '../orders/orders_provider.dart';
@@ -119,65 +116,6 @@ class AdminNotifier {
     _ref.invalidate(completedTodayProvider);
     _ref.invalidate(topSellingItemsProvider);
     return result;
-  }
-
-  Future<void> assignDriver(
-    String orderId, {
-    required String driverId,
-    required String driverName,
-    String? driverPhone,
-  }) async {
-    final repo = _ref.read(orderRepositoryProvider);
-    String? prevDriverId;
-    try {
-      final before = await repo.getOrder(orderId);
-      prevDriverId = before.driverId;
-    } catch (_) {}
-
-    await repo.assignDriver(
-      orderId,
-      driverId: driverId,
-      driverName: driverName,
-      driverPhone: driverPhone,
-    );
-
-    unawaited(() async {
-      try {
-        final after = await repo.getOrder(orderId);
-        await _ref
-            .read(notificationEventRepositoryProvider)
-            .dispatchOrderEventNotifications(
-              order: after,
-              eventType: (prevDriverId != null &&
-                      prevDriverId.isNotEmpty &&
-                      prevDriverId != driverId)
-                  ? NotificationEventType.driverReassigned
-                  : NotificationEventType.driverAssigned,
-              actorId: _ref.read(authProvider).profile?.uid,
-              actorRole: _ref.read(authProvider).profile?.role ?? 'admin',
-              previousDriverId: prevDriverId,
-            );
-      } catch (_) {}
-    }());
-  }
-
-  Future<void> advanceRiderGps(Order order) async {
-    final branch = (order.branchLat != null && order.branchLng != null)
-        ? LatLng(order.branchLat!, order.branchLng!)
-        : LocationService.defaultBranch.coordinates;
-    final dest = (order.deliveryLat != null && order.deliveryLng != null)
-        ? LatLng(order.deliveryLat!, order.deliveryLng!)
-        : LocationService.defaultCustomerCoordinates;
-    final current = (order.riderLat != null && order.riderLng != null)
-        ? LatLng(order.riderLat!, order.riderLng!)
-        : branch;
-
-    final nextPos = LocationService.interpolateLocation(current, dest, 0.45);
-    await _ref.read(orderRepositoryProvider).updateRiderLocation(
-          order.id,
-          nextPos.latitude,
-          nextPos.longitude,
-        );
   }
 
   Future<void> toggleItemAvailability(String itemId, bool isAvailable) async {

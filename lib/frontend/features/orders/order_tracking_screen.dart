@@ -1559,7 +1559,10 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   : 'Awaiting payment confirmation before prep starts.'),
           OrderStatus.preparing => 'Baristas are carefully crafting your order.',
           OrderStatus.ready => 'Order is ready and awaiting rider pickup!',
-          OrderStatus.outForDelivery => 'Your order is on the way!',
+          OrderStatus.outForDelivery =>
+            (order.driverName ?? '').trim().isNotEmpty
+                ? 'Order picked up by ${order.driverName} — your order is on the way!'
+                : 'Order picked up — your order is on the way!',
           OrderStatus.completed => 'Delivered! Enjoy your coffee.',
           OrderStatus.cancelled => 'This order was cancelled.',
         },

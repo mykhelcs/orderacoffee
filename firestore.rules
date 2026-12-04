@@ -69,9 +69,14 @@ service cloud.firestore {
       allow write: if isStaffOrAdmin();
     }
 
-    // Customer profiles: scoped to the authenticated owner or staff/admin
+    // Customer profiles: scoped to the authenticated owner, verified matching email, or staff/admin
     match /users/{userId} {
-      allow read: if isOwner(userId) || isStaffOrAdmin();
+      allow read: if isOwner(userId) || isStaffOrAdmin() || (
+        isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (resource.data.email == request.auth.token.email ||
+         resource.data.emailLower == request.auth.token.email.lower())
+      );
       // Only allow customer role on self-registration; admin/staff/driver roles must be provisioned
       allow create: if isOwner(userId) && (!('role' in request.resource.data) || request.resource.data.role == 'customer');
       // Prevent non-admin users from changing their role
@@ -79,6 +84,15 @@ service cloud.firestore {
         isOwner(userId) && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
       );
       allow delete: if isOwner(userId) || isStaffOrAdmin();
+    }
+
+    // Minimal email -> auth provider index (no PII, no UIDs, no listing)
+    match /auth_lookup/{emailKey} {
+      allow get: if true;
+      allow create, update: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['providers', 'updatedAt']) &&
+        request.resource.data.providers is list;
+      allow list, delete: if isStaffOrAdmin();
     }
 
     // Email OTP verification records (used during pre-auth signup flow; disallow collection listing)
@@ -137,16 +151,11 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         isStaffOrAdmin() ||
-        (isDriver() && resource.data.type == 'delivery' && (
-          resource.data.driverId == request.auth.uid ||
-          (resource.data.status == 'ready' &&
-           resource.data.deliveryPoolOpen == true)
-        ))
+        (isDriver() && resource.data.type == 'delivery')
       );
       allow update: if isStaffOrAdmin() || (
         isDriver() &&
         resource.data.type == 'delivery' &&
-        (!('driverId' in resource.data) || resource.data.driverId == null || resource.data.driverId == request.auth.uid) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['driverId']) ||
           request.resource.data.driverId == request.auth.uid) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([

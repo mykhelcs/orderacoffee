@@ -4,7 +4,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
-import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/core/constants.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/admin/admin_provider.dart';
@@ -45,78 +44,6 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
     _currentOrder = widget.order;
   }
 
-  void _showDriverAssignmentDialog(List<UserProfile> drivers) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text(
-            'Assign Driver for ${_currentOrder.userName}',
-            style: GoogleFonts.playfairDisplay(fontWeight: FontWeight.bold),
-          ),
-          content: drivers.isEmpty
-              ? const Text('No registered drivers found in the system.')
-              : SizedBox(
-                  width: double.maxFinite,
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: drivers.length,
-                    separatorBuilder: (_, __) => const Divider(),
-                    itemBuilder: (_, i) {
-                      final driver = drivers[i];
-                      final isCurrent = _currentOrder.driverId == driver.uid;
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: const Color(0xFFD4A373).withValues(alpha: 0.2),
-                          child: const Icon(Icons.delivery_dining_rounded, color: Color(0xFFD4A373)),
-                        ),
-                        title: Text(
-                          driver.name,
-                          style: GoogleFonts.figtree(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${driver.phone.isNotEmpty ? driver.phone : 'No phone'} • ${driver.vehicleType ?? 'Motorcycle'}',
-                          style: GoogleFonts.figtree(fontSize: 12),
-                        ),
-                        trailing: isCurrent
-                            ? const Icon(Icons.check_circle_rounded, color: Colors.green)
-                            : null,
-                        onTap: () async {
-                          Navigator.pop(ctx);
-                          await ref.read(adminProvider).assignDriver(
-                                _currentOrder.id,
-                                driverId: driver.uid,
-                                driverName: driver.name,
-                                driverPhone: driver.phone,
-                              );
-                          if (!mounted) return;
-                          setState(() {
-                            _currentOrder = _currentOrder.copyWith(
-                              driverId: driver.uid,
-                              driverName: driver.name,
-                              driverPhone: driver.phone,
-                              driverStatus: 'assigned',
-                            );
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Assigned delivery to ${driver.name}')),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -128,8 +55,6 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
     final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
     final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
 
-    final allUsers = ref.watch(allUsersStreamProvider).valueOrNull ?? [];
-    final drivers = allUsers.where((u) => u.isDriver).toList();
     final liveOrder =
         ref.watch(singleOrderStreamProvider(widget.order.id)).valueOrNull;
     final activeOrder = liveOrder ?? _currentOrder;
@@ -271,7 +196,7 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                       ),
                     ),
 
-                    // Driver Synchronization Info (for Delivery)
+                    // Driver Synchronization Info (single-driver automatic queue)
                     if (_currentOrder.type == OrderType.delivery) ...[
                       const SizedBox(height: 14),
                       Container(
@@ -294,9 +219,13 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _currentOrder.driverName != null && _currentOrder.driverName!.isNotEmpty
-                                        ? 'Driver: ${_currentOrder.driverName}'
-                                        : 'No Driver Assigned',
+                                    _currentOrder.status == OrderStatus.outForDelivery
+                                        ? 'Driver: ${(_currentOrder.driverName ?? '').isNotEmpty ? _currentOrder.driverName : 'Active Driver'}'
+                                        : _currentOrder.status == OrderStatus.completed
+                                            ? 'Driver: ${(_currentOrder.driverName ?? '').isNotEmpty ? _currentOrder.driverName : 'Delivery Partner'}'
+                                            : _currentOrder.status == OrderStatus.ready
+                                                ? 'Available on Driver Dashboard'
+                                                : 'Single-Driver Delivery Queue',
                                     style: GoogleFonts.figtree(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 13,
@@ -304,18 +233,17 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                                     ),
                                   ),
                                   Text(
-                                    _currentOrder.driverStatus != null
-                                        ? 'Status: ${_currentOrder.driverStatus!.toUpperCase()}'
-                                        : 'Waiting for driver assignment',
+                                    _currentOrder.status == OrderStatus.outForDelivery
+                                        ? 'Picked up — Out for delivery'
+                                        : _currentOrder.status == OrderStatus.completed
+                                            ? 'Delivered to customer'
+                                            : _currentOrder.status == OrderStatus.ready
+                                                ? 'Ready for driver to pick up & start delivery'
+                                                : 'Auto-appears on Driver Dashboard once Ready',
                                     style: GoogleFonts.figtree(fontSize: 11.5, color: muteCol),
                                   ),
                                 ],
                               ),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => _showDriverAssignmentDialog(drivers),
-                              icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                              label: Text(_currentOrder.driverId != null ? 'Reassign' : 'Assign'),
                             ),
                           ],
                         ),
@@ -570,26 +498,6 @@ class _OrderDetailsModalState extends ConsumerState<OrderDetailsModal> {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          if (_currentOrder.type == OrderType.delivery &&
-                              (_currentOrder.status == OrderStatus.ready ||
-                                  _currentOrder.status ==
-                                      OrderStatus.outForDelivery)) ...[
-                            Expanded(
-                              child: GhostButton(
-                                label: 'Advance GPS',
-                                icon: Icons.delivery_dining_rounded,
-                                onPressed: () async {
-                                  await ref.read(adminProvider).advanceRiderGps(_currentOrder);
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Simulated rider GPS location advance')),
-                                    );
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
                           if (_currentOrder.canStaffCancel)
                             Expanded(
                               child: GhostButton(

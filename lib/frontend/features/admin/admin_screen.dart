@@ -826,31 +826,19 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                   );
                                 }
                               } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Unable to cancel order: $e'),
-                                    ),
-                                  );
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Unable to cancel order: $e'),
+                                      ),
+                                    );
+                                  }
                                 }
                               }
-                            }
-                          : null,
-                      onUpdateRiderGps: (order.type == OrderType.delivery &&
-                              (order.status == OrderStatus.ready ||
-                                  order.status == OrderStatus.outForDelivery))
-                          ? () async {
-                              await ref.read(adminProvider).advanceRiderGps(order);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Updated rider GPS for ${order.id}')),
-                                );
-                              }
-                            }
-                          : null,
-                    );
-                  },
-                        ),
+                            : null,
+                      );
+                    },
+                          ),
                       ),
               ),
               if (totalPages > 1)

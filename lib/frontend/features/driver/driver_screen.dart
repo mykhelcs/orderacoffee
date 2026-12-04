@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/services/location_service.dart';
 import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
@@ -12,6 +14,7 @@ import 'package:orderacoffee/frontend/theme/theme.dart';
 import 'package:orderacoffee/frontend/widgets/app_logo.dart';
 import 'package:orderacoffee/frontend/widgets/brand_button.dart';
 import 'package:orderacoffee/frontend/widgets/ghost_button.dart';
+import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
 import 'package:orderacoffee/frontend/widgets/notification_bell_button.dart';
 import 'package:orderacoffee/frontend/widgets/status_badge.dart';
 import 'driver_provider.dart';
@@ -112,25 +115,30 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
 
     final allOrders = ref.watch(deliveryOrdersStreamProvider).valueOrNull ?? [];
 
-    // Find active order assigned to this driver
-    Order? activeOrder;
-    if (_activeOrderId != null) {
-      activeOrder = allOrders.where((o) => o.id == _activeOrderId).firstOrNull;
-    }
-    activeOrder ??= allOrders.where((o) =>
-        o.driverId == driverUid &&
-        o.status != OrderStatus.completed &&
-        o.status != OrderStatus.cancelled).firstOrNull;
-
-    // Available unassigned delivery orders (shown only once kitchen marks Ready)
-    final availableOrders = allOrders.where((o) =>
+    // Single-driver dashboard:
+    // - Active deliveries: any non-completed delivery already picked up / out for delivery.
+    // - Ready deliveries: any order marked Ready automatically appears without manual assignment.
+    final activeDeliveries = allOrders.where((o) =>
         o.type == OrderType.delivery &&
-        o.status == OrderStatus.ready &&
-        (o.driverId == null || o.driverId!.isEmpty)).toList();
+        (o.status == OrderStatus.outForDelivery ||
+            (o.driverId == driverUid &&
+                o.status == OrderStatus.preparing))).toList();
+    if (_activeOrderId != null) {
+      final idx = activeDeliveries.indexWhere((o) => o.id == _activeOrderId);
+      if (idx > 0) {
+        final prioritized = activeDeliveries.removeAt(idx);
+        activeDeliveries.insert(0, prioritized);
+      }
+    }
 
-    // Completed today deliveries
+    final readyOrders = allOrders.where((o) =>
+        o.type == OrderType.delivery &&
+        o.status == OrderStatus.ready).toList();
+
+    // Completed deliveries count for the single-driver dashboard
     final completedDeliveries = allOrders.where((o) =>
-        o.driverId == driverUid && o.status == OrderStatus.completed).toList();
+        o.type == OrderType.delivery &&
+        o.status == OrderStatus.completed).toList();
     final todayEarnings = completedDeliveries.length * 45.0; // ₱45 delivery commission
 
     return Scaffold(
@@ -318,23 +326,22 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
 
             const SizedBox(height: 16),
 
-            // ── Active Delivery vs Available Pool ──
+            // ── Active Delivery & Ready Orders Dashboard ──
             Expanded(
-              child: activeOrder != null
-                  ? _buildActiveDeliveryView(context, activeOrder, cardBg, lineCol, inkCol, muteCol, brandCol)
-                  : _buildAvailableDeliveriesPool(
-                      context,
-                      isOnline,
-                      availableOrders,
-                      cardBg,
-                      lineCol,
-                      inkCol,
-                      muteCol,
-                      brandCol,
-                      driverUid,
-                      driverName,
-                      driverProfile?.phone,
-                    ),
+              child: _buildDriverDashboardBody(
+                context,
+                isOnline: isOnline,
+                activeDeliveries: activeDeliveries,
+                readyOrders: readyOrders,
+                cardBg: cardBg,
+                lineCol: lineCol,
+                inkCol: inkCol,
+                muteCol: muteCol,
+                brandCol: brandCol,
+                driverUid: driverUid,
+                driverName: driverName,
+                driverPhone: driverProfile?.phone,
+              ),
             ),
           ],
         ),
@@ -342,7 +349,157 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
     );
   }
 
-  Widget _buildActiveDeliveryView(
+  Widget _buildDriverDashboardBody(
+    BuildContext context, {
+    required bool isOnline,
+    required List<Order> activeDeliveries,
+    required List<Order> readyOrders,
+    required Color cardBg,
+    required Color lineCol,
+    required Color inkCol,
+    required Color muteCol,
+    required Color brandCol,
+    required String driverUid,
+    required String driverName,
+    required String? driverPhone,
+  }) {
+    if (!isOnline && activeDeliveries.isEmpty) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return RefreshIndicator(
+            onRefresh: _refreshDriverFeed,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.bedtime_outlined, size: 48, color: muteCol),
+                        const SizedBox(height: 12),
+                        Text(
+                          'You are Currently Offline',
+                          style: GoogleFonts.playfairDisplay(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Turn switch online above to view orders ready for pickup & delivery.',
+                          style: GoogleFonts.figtree(color: muteCol),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    if (activeDeliveries.isEmpty && readyOrders.isEmpty) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return RefreshIndicator(
+            onRefresh: _refreshDriverFeed,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.moped_rounded, size: 48, color: brandCol),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Looking for Delivery Orders...',
+                          style: GoogleFonts.playfairDisplay(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Ready delivery orders will appear here automatically once prepared by the kitchen.',
+                          style: GoogleFonts.figtree(color: muteCol),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _refreshDriverFeed,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        children: [
+          for (final active in activeDeliveries) ...[
+            _buildActiveDeliveryCard(
+              context,
+              active,
+              cardBg,
+              lineCol,
+              inkCol,
+              muteCol,
+              brandCol,
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (isOnline && readyOrders.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                'Ready for Pickup & Delivery (${readyOrders.length})',
+                style: GoogleFonts.playfairDisplay(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: inkCol,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final o in readyOrders)
+              _buildReadyOrderCard(
+                context,
+                o,
+                cardBg: cardBg,
+                lineCol: lineCol,
+                inkCol: inkCol,
+                muteCol: muteCol,
+                driverUid: driverUid,
+                driverName: driverName,
+                driverPhone: driverPhone,
+              ),
+          ],
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveDeliveryCard(
     BuildContext context,
     Order order,
     Color cardBg,
@@ -353,13 +510,20 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
   ) {
     final isCOD = order.payment == PaymentMethod.cash &&
         order.paymentStatus != PaymentStatus.paid;
+    final branchLoc = (order.branchLat != null && order.branchLng != null)
+        ? LatLng(order.branchLat!, order.branchLng!)
+        : LocationService.defaultBranch.coordinates;
+    final destLoc = (order.deliveryLat != null && order.deliveryLng != null)
+        ? LatLng(order.deliveryLat!, order.deliveryLng!)
+        : LocationService.defaultCustomerCoordinates;
+    final riderLoc = (order.riderLat != null && order.riderLng != null)
+        ? LatLng(order.riderLat!, order.riderLng!)
+        : branchLoc;
+    final remainingKm = LocationService.computeDistanceKm(riderLoc, destLoc);
 
-    return RefreshIndicator(
-      onRefresh: _refreshDriverFeed,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -439,6 +603,26 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Live GPS Tracker Map on Rider Side
+        LiveOrderMap(
+          branchLocation: branchLoc,
+          branchName: order.branchName ?? 'CafeGO Branch',
+          customerLocation: destLoc,
+          riderLocation: riderLoc,
+          showRider: true,
+          height: 190,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Live Rider Tracker • ${riderLoc.latitude.toStringAsFixed(5)}, ${riderLoc.longitude.toStringAsFixed(5)} (${remainingKm.toStringAsFixed(2)} km to customer)',
+          style: GoogleFonts.figtree(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: muteCol,
           ),
         ),
         const SizedBox(height: 14),
@@ -557,7 +741,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: GhostButton(
-                      label: 'Advance GPS',
+                      label: 'Advance Rider GPS',
                       icon: Icons.gps_fixed_rounded,
                       onPressed: () async {
                         try {
@@ -566,7 +750,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  'Simulated rider pin moved closer on customer tracking map!',
+                                  'Rider GPS tracker updated on customer map!',
                                 ),
                               ),
                             );
@@ -625,7 +809,7 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                 const SizedBox(height: 4),
               ],
               Text(
-                'Use Navigate for Google Maps directions. Advance GPS simulates moving your live rider pin toward the drop-off on the customer tracking map.',
+                'Use Navigate for Google Maps directions. Advance Rider GPS updates your live tracker position along the route toward the customer.',
                 style: GoogleFonts.figtree(fontSize: 11, color: muteCol),
               ),
               const SizedBox(height: 10),
@@ -721,208 +905,119 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
             ],
           ),
         ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _buildAvailableDeliveriesPool(
+  Widget _buildReadyOrderCard(
     BuildContext context,
-    bool isOnline,
-    List<Order> orders,
-    Color cardBg,
-    Color lineCol,
-    Color inkCol,
-    Color muteCol,
-    Color brandCol,
-    String driverUid,
-    String driverName,
-    String? driverPhone,
-  ) {
-    if (!isOnline) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          return RefreshIndicator(
-            onRefresh: _refreshDriverFeed,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.bedtime_outlined, size: 48, color: muteCol),
-                        const SizedBox(height: 12),
-                        Text(
-                          'You are Currently Offline',
-                          style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Turn switch online above to view available delivery orders.',
-                          style: GoogleFonts.figtree(color: muteCol),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
+    Order o, {
+    required Color cardBg,
+    required Color lineCol,
+    required Color inkCol,
+    required Color muteCol,
+    required String driverUid,
+    required String driverName,
+    required String? driverPhone,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: lineCol),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  o.userName.isNotEmpty ? o.userName : 'Customer',
+                  style: GoogleFonts.playfairDisplay(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: inkCol,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
-          );
-        },
-      );
-    }
-
-    if (orders.isEmpty) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          return RefreshIndicator(
-            onRefresh: _refreshDriverFeed,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.moped_rounded, size: 48, color: brandCol),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Looking for Delivery Orders...',
-                          style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: inkCol),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Ready delivery orders will appear here once prepared by the kitchen.',
-                          style: GoogleFonts.figtree(color: muteCol),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Text(
-            'Available Orders Pool (${orders.length})',
-            style: GoogleFonts.playfairDisplay(fontSize: 16, fontWeight: FontWeight.w700, color: inkCol),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _refreshDriverFeed,
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              itemCount: orders.length,
-            itemBuilder: (context, i) {
-              final o = orders[i];
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(14),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: lineCol),
+                  color: Colors.green.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          o.userName.isNotEmpty ? o.userName : 'Customer',
-                          style: GoogleFonts.playfairDisplay(fontSize: 16, fontWeight: FontWeight.w700, color: inkCol),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '+₱45 Fee',
-                            style: GoogleFonts.figtree(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.green[800]),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text('Address: ${o.address ?? 'Customer delivery point'}', style: GoogleFonts.figtree(fontSize: 12.5, color: muteCol)),
-                    Text('${o.items.length} items • ${o.payment.label}', style: GoogleFonts.figtree(fontSize: 12, color: muteCol)),
-                    const SizedBox(height: 10),
-                    BrandButton(
-                      label: 'Accept Delivery',
-                      isLoading: _isSubmitting,
-                      onPressed: _isSubmitting
-                          ? null
-                          : () async {
-                              setState(() => _isSubmitting = true);
-                              try {
-                                await ref.read(driverProvider).acceptDelivery(
-                                      o.id,
-                                      driverId: driverUid,
-                                      driverName: driverName,
-                                      driverPhone: (driverPhone != null &&
-                                              driverPhone.trim().isNotEmpty)
-                                          ? driverPhone.trim()
-                                          : null,
-                                    );
-                                if (!mounted) return;
-                                setState(() => _activeOrderId = o.id);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Accepted delivery for ${o.userName}! Pick up at cafe.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Unable to accept delivery: $e'),
-                                    ),
-                                  );
-                                }
-                              } finally {
-                                if (mounted) {
-                                  setState(() => _isSubmitting = false);
-                                }
-                              }
-                            },
-                    ),
-                  ],
+                child: Text(
+                  '+₱45 Fee',
+                  style: GoogleFonts.figtree(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.green[800],
+                  ),
                 ),
-              );
-            },
+              ),
+            ],
           ),
+          const SizedBox(height: 4),
+          Text(
+            'Address: ${o.address ?? 'Customer delivery point'}',
+            style: GoogleFonts.figtree(fontSize: 12.5, color: muteCol),
           ),
-        ),
-      ],
+          Text(
+            '${o.items.length} items • ${o.payment.label}',
+            style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
+          ),
+          const SizedBox(height: 10),
+          BrandButton(
+            label: 'Out for Delivery',
+            isLoading: _isSubmitting,
+            onPressed: _isSubmitting
+                ? null
+                : () async {
+                    setState(() => _isSubmitting = true);
+                    try {
+                      await ref.read(driverProvider).markOutForDelivery(
+                            o.id,
+                            driverId: driverUid,
+                            driverName: driverName,
+                            driverPhone: (driverPhone != null &&
+                                    driverPhone.trim().isNotEmpty)
+                                ? driverPhone.trim()
+                                : null,
+                          );
+                      if (!mounted) return;
+                      setState(() => _activeOrderId = o.id);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Order for ${o.userName} is now Out for Delivery! Customer notified.',
+                            ),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Unable to update status: $e'),
+                          ),
+                        );
+                      }
+                    } finally {
+                      if (mounted) {
+                        setState(() => _isSubmitting = false);
+                      }
+                    }
+                  },
+          ),
+        ],
+      ),
     );
   }
 }

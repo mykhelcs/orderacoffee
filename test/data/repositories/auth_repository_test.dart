@@ -322,5 +322,102 @@ void main() {
       expect(doc.exists, isTrue);
       expect(doc.data()?['email'], 'googleuser@gmail.com');
     });
+
+    test('signInWithGoogle reuses existing manual account profile when using the same email', () async {
+      final manualProfile = await repository.signUp(
+        email: 'shared@gmail.com',
+        password: 'password123',
+        name: 'Shared User',
+        phone: '09171234567',
+      );
+      await fakeFirestore
+          .collection('users')
+          .doc(manualProfile.uid)
+          .update({'stamps': 5});
+      await repository.logOut();
+
+      final googleProfile = await repository.signInWithGoogle(
+        fallbackEmail: 'Shared@gmail.com',
+        fallbackName: 'Shared Google Name',
+      );
+
+      expect(googleProfile.uid, manualProfile.uid);
+      expect(googleProfile.stamps, 5);
+
+      final allUsers = await fakeFirestore.collection('users').get();
+      expect(allUsers.docs.length, 1);
+    });
+
+    test('signUp and logIn reject duplicate manual creation/login for Google-only email', () async {
+      await repository.signInWithGoogle(
+        fallbackEmail: 'googleonly@gmail.com',
+        fallbackName: 'Google Only',
+      );
+      await repository.logOut();
+
+      await expectLater(
+        () => repository.signUp(
+          email: 'googleonly@gmail.com',
+          password: 'password123',
+          name: 'Duplicate Manual',
+          phone: '09170001111',
+        ),
+        throwsA(
+          predicate<AuthFailure>(
+            (e) => e.message.contains('Google Sign-In'),
+          ),
+        ),
+      );
+
+      await expectLater(
+        () => repository.logIn(
+          email: 'googleonly@gmail.com',
+          password: 'password123',
+        ),
+        throwsA(
+          predicate<AuthFailure>(
+            (e) => e.message.contains('Google Sign-In'),
+          ),
+        ),
+      );
+    });
+
+    test('signInWithGoogle blocks duplicate UID creation when Firebase Auth returns a different UID for same email', () async {
+      await fakeFirestore.collection('users').doc('manual-uid-1').set({
+        'name': 'Manual User',
+        'email': 'clash@gmail.com',
+        'emailLower': 'clash@gmail.com',
+        'phone': '+63 917 111 2222',
+        'role': 'customer',
+        'stamps': 4,
+      });
+
+      final collisionAuth = MockFirebaseAuth(
+        signedIn: true,
+        mockUser: MockUser(
+          uid: 'google-uid-2',
+          email: 'clash@gmail.com',
+          displayName: 'Google Clash',
+        ),
+      );
+      final collisionRepo = AuthRepository(
+        auth: collisionAuth,
+        firestore: fakeFirestore,
+        smtpService: _FakeSmtpService(),
+      );
+
+      await expectLater(
+        () => collisionRepo.signInWithGoogle(),
+        throwsA(
+          predicate<AuthFailure>(
+            (e) => e.code == 'account-exists-with-different-credential',
+          ),
+        ),
+      );
+
+      final dupDoc =
+          await fakeFirestore.collection('users').doc('google-uid-2').get();
+      expect(dupDoc.exists, isFalse);
+    });
   });
 }

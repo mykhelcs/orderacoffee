@@ -13,13 +13,14 @@ class DriverNotifier {
 
   final Ref _ref;
 
-  Future<void> acceptDelivery(
+  /// Confirms order pickup on the single-driver dashboard and triggers Out for Delivery.
+  Future<void> markOutForDelivery(
     String orderId, {
     required String driverId,
     required String driverName,
     String? driverPhone,
   }) async {
-    await _ref.read(orderRepositoryProvider).assignDriver(
+    await _ref.read(orderRepositoryProvider).driverMarkOutForDelivery(
           orderId,
           driverId: driverId,
           driverName: driverName,
@@ -29,19 +30,31 @@ class DriverNotifier {
           driverId,
           orderId,
         );
-    unawaited(() async {
-      try {
-        final order = await _ref.read(orderRepositoryProvider).getOrder(orderId);
-        await _ref
-            .read(notificationEventRepositoryProvider)
-            .dispatchOrderEventNotifications(
-              order: order,
-              eventType: NotificationEventType.driverAssigned,
-              actorId: driverId,
-              actorRole: 'driver',
-            );
-      } catch (_) {}
-    }());
+    try {
+      final order = await _ref.read(orderRepositoryProvider).getOrder(orderId);
+      await _ref
+          .read(notificationEventRepositoryProvider)
+          .dispatchOrderEventNotifications(
+            order: order,
+            eventType: NotificationEventType.outForDelivery,
+            actorId: driverId,
+            actorRole: 'driver',
+          );
+    } catch (_) {}
+  }
+
+  Future<void> acceptDelivery(
+    String orderId, {
+    required String driverId,
+    required String driverName,
+    String? driverPhone,
+  }) async {
+    await markOutForDelivery(
+      orderId,
+      driverId: driverId,
+      driverName: driverName,
+      driverPhone: driverPhone,
+    );
   }
 
   Future<void> advanceRiderGps(Order order) async {

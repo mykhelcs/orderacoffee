@@ -259,11 +259,11 @@ void main() {
         await tester.tap(find.text('Start Preparing'));
         await tester.pumpAndSettle();
 
-        // While preparing, Driver pool must NOT show the order yet
+        // While preparing, Driver dashboard must NOT show the order yet
         authNotifier.switchProfile(driver);
         router.go('/driver');
         await tester.pumpAndSettle();
-        expect(find.text('Available Orders Pool (1)'), findsNothing);
+        expect(find.text('Ready for Pickup & Delivery (1)'), findsNothing);
         expect(find.text('Elena Gilbert'), findsNothing);
 
         // Switch back to Staff and mark Ready
@@ -278,22 +278,38 @@ void main() {
         var liveOrder = await orderRepo.getOrder(currentOrderId);
         expect(liveOrder.status, OrderStatus.ready);
 
-        // ─── STEP 3: Driver accepts ready delivery (out_for_delivery), updates GPS & collects COD ─
+        // ─── STEP 3: Driver toggles Out for Delivery, updates GPS & collects COD ─
         authNotifier.switchProfile(driver);
         router.go('/driver');
         await tester.pumpAndSettle();
 
-        expect(find.text('Available Orders Pool (1)'), findsOneWidget);
+        expect(find.text('Ready for Pickup & Delivery (1)'), findsOneWidget);
         expect(find.text('Elena Gilbert'), findsOneWidget);
 
-        await tester.tap(find.text('Accept Delivery'));
+        await tester.tap(find.text('Out for Delivery'));
         await tester.pumpAndSettle();
 
         liveOrder = await orderRepo.getOrder(currentOrderId);
         expect(liveOrder.status, OrderStatus.outForDelivery);
 
+        // Verify Customer tracking view reflects picked up & on the way automatically
+        authNotifier.switchProfile(customer);
+        router.go('/order/$currentOrderId');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          find.textContaining('picked up'),
+          findsOneWidget,
+        );
+
+        // Return to Driver to Advance Rider GPS & Complete Delivery
+        authNotifier.switchProfile(driver);
+        router.go('/driver');
+        await tester.pumpAndSettle();
+
         expect(find.text('ACTIVE DELIVERY IN PROGRESS'), findsOneWidget);
-        await tester.tap(find.text('Advance GPS'));
+        await tester.ensureVisible(find.text('Advance Rider GPS'));
+        await tester.tap(find.text('Advance Rider GPS'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.textContaining('Complete & Collect'));

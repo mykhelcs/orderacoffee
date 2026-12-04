@@ -147,7 +147,7 @@ void main() {
       // Verify Estimated Delivery
       expect(find.text('Estimated Delivery'), findsOneWidget);
       expect(find.text('15–20 mins'), findsOneWidget);
-      expect(find.text('Your order is on the way!'), findsOneWidget);
+      expect(find.text('Order picked up — your order is on the way!'), findsOneWidget);
 
       // Verify Courier Graphic
       expect(find.byType(ScooterDeliveryGraphic), findsOneWidget);

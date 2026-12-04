@@ -383,6 +383,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      await _authRepo.validateEmailAvailableForSignUp(email);
       final code = await _authRepo.sendEmailVerificationCode(email);
       state = state.copyWith(
         isLoading: false,

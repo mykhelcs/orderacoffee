@@ -61,6 +61,122 @@ class AuthRepository {
     return fs.collection('email_verifications');
   }
 
+  CollectionReference<Map<String, dynamic>>? get _authLookupCol {
+    final fs = firestore;
+    if (fs == null) return null;
+    return fs.collection('auth_lookup');
+  }
+
+  String _normalizeEmail(String email) => email.trim().toLowerCase();
+
+  Future<UserProfile?> _findProfileByEmail(String email) async {
+    final col = _usersCol;
+    final cleanEmail = _normalizeEmail(email);
+    final rawTrimmed = email.trim();
+    if (col == null || cleanEmail.isEmpty) return null;
+
+    for (final query in <Query<Map<String, dynamic>>>[
+      col.where('emailLower', isEqualTo: cleanEmail).limit(1),
+      col.where('email', isEqualTo: cleanEmail).limit(1),
+      if (rawTrimmed != cleanEmail)
+        col.where('email', isEqualTo: rawTrimmed).limit(1),
+    ]) {
+      try {
+        final snap = await query.get();
+        if (snap.docs.isNotEmpty) {
+          final doc = snap.docs.first;
+          return UserProfile.fromFirestore(doc);
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<Set<String>> _getRegisteredProvidersForEmail(String email) async {
+    final cleanEmail = _normalizeEmail(email);
+    final providers = <String>{};
+    if (cleanEmail.isEmpty) return providers;
+
+    final lookupCol = _authLookupCol;
+    if (lookupCol != null) {
+      try {
+        final doc = await lookupCol.doc(cleanEmail).get();
+        if (doc.exists && doc.data() != null) {
+          final raw = doc.data()!['providers'] as List<dynamic>? ?? const [];
+          for (final item in raw) {
+            final value = item.toString().trim().toLowerCase();
+            if (value.isNotEmpty) providers.add(value);
+          }
+        }
+      } catch (_) {}
+    }
+
+    final a = auth;
+    if (a != null) {
+      try {
+        // ignore: deprecated_member_use
+        final methods = await a.fetchSignInMethodsForEmail(cleanEmail);
+        for (final m in methods) {
+          if (m == 'google.com') providers.add('google');
+          if (m == 'password') providers.add('password');
+        }
+      } catch (_) {}
+    }
+
+    return providers;
+  }
+
+  Future<void> _recordAuthProvider(
+    String email,
+    String provider, {
+    String? uid,
+  }) async {
+    final cleanEmail = _normalizeEmail(email);
+    if (cleanEmail.isEmpty) return;
+
+    final col = _usersCol;
+    if (col != null && uid != null && uid.isNotEmpty) {
+      try {
+        final snap = await col.doc(uid).get();
+        if (snap.exists) {
+          await col.doc(uid).update({
+            'emailLower': cleanEmail,
+            'authProviders': FieldValue.arrayUnion([provider]),
+          });
+        }
+      } catch (_) {}
+    }
+
+    final lookupCol = _authLookupCol;
+    if (lookupCol != null) {
+      try {
+        await lookupCol.doc(cleanEmail).set({
+          'providers': FieldValue.arrayUnion([provider]),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (_) {}
+    }
+  }
+
+  Future<void> validateEmailAvailableForSignUp(String email) async {
+    final cleanEmail = _normalizeEmail(email);
+    if (cleanEmail.isEmpty) return;
+
+    final providers = await _getRegisteredProvidersForEmail(cleanEmail);
+    if (providers.contains('google') && !providers.contains('password')) {
+      throw AuthFailure(
+        'An account with $cleanEmail is already registered via Google Sign-In. Please tap "Sign in with Google" to access your account.',
+        'email-already-in-use',
+      );
+    }
+    if (providers.contains('password')) {
+      throw AuthFailure(
+        'An account with $cleanEmail already exists. Please sign in with your email and password.',
+        'email-already-in-use',
+      );
+    }
+  }
+
   static final Map<String, _InMemoryVerification> _inMemoryVerifications = {};
 
   User? get currentUser => auth?.currentUser;
@@ -190,7 +306,7 @@ class AuthRepository {
     throw const ValidationFailure('Verification code not found or expired.');
   }
 
-  /// A1: Sign up with email/password, hash password, and initialize user credentials in Firestore
+  /// A1: Sign up with email/password, validate single-account email ownership, and initialize profile in Firestore
   Future<UserProfile> signUp({
     required String email,
     required String password,
@@ -203,21 +319,36 @@ class AuthRepository {
       throw const AuthFailure('Firebase is not initialized');
     }
 
+    final cleanEmail = _normalizeEmail(email);
+    final providers = await _getRegisteredProvidersForEmail(cleanEmail);
+    if (providers.contains('google') && !providers.contains('password')) {
+      throw AuthFailure(
+        'An account with $cleanEmail is already registered via Google Sign-In. Please tap "Sign in with Google" to access your account.',
+        'email-already-in-use',
+      );
+    }
+
     User? user;
     try {
       final credential = await a.createUserWithEmailAndPassword(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
       );
       user = credential.user;
     } on FirebaseAuthException catch (e) {
       if (e.code == 'email-already-in-use') {
+        if (providers.contains('google')) {
+          throw AuthFailure(
+            'An account with $cleanEmail is already registered via Google Sign-In. Please tap "Sign in with Google" to access your account.',
+            e.code,
+          );
+        }
         // Self-healing: if the account was created during an earlier verification attempt
         // where saving the Firestore profile failed, sign in using the provided password
         // so we can recover and complete profile initialization.
         try {
           final signinCred = await a.signInWithEmailAndPassword(
-            email: email.trim(),
+            email: cleanEmail,
             password: password,
           );
           user = signinCred.user;
@@ -236,6 +367,20 @@ class AuthRepository {
       throw const AuthFailure('Failed to create user account');
     }
 
+    final existingByEmail = await _findProfileByEmail(cleanEmail);
+    if (existingByEmail != null && existingByEmail.uid != user.uid) {
+      try {
+        await user.delete();
+      } catch (_) {}
+      try {
+        await a.signOut();
+      } catch (_) {}
+      throw AuthFailure(
+        'An account with $cleanEmail already exists (via ${(existingByEmail.uid.startsWith('google-') ? 'Google Sign-In' : 'an existing login')}). Please use your existing login method.',
+        'email-already-in-use',
+      );
+    }
+
     try {
       await user.updateDisplayName(name.trim());
     } catch (_) {}
@@ -243,7 +388,7 @@ class AuthRepository {
     final profile = UserProfile(
       uid: user.uid,
       name: name.trim(),
-      email: email.trim(),
+      email: cleanEmail,
       phone: phone.trim(),
       role: 'customer',
       favorites: const [],
@@ -256,8 +401,11 @@ class AuthRepository {
     try {
       await col.doc(user.uid).set({
         ...profile.toMap(),
+        'emailLower': cleanEmail,
+        'authProviders': ['password'],
         'createdAt': FieldValue.serverTimestamp(),
       });
+      await _recordAuthProvider(cleanEmail, 'password');
       return profile;
     } on FirebaseException catch (e) {
       if (e.code == 'permission-denied') {
@@ -283,17 +431,57 @@ class AuthRepository {
       throw const AuthFailure('Firebase is not initialized');
     }
 
+    final cleanEmail = _normalizeEmail(email);
+    final providers = await _getRegisteredProvidersForEmail(cleanEmail);
+    if (providers.contains('google') && !providers.contains('password')) {
+      throw AuthFailure(
+        'This email ($cleanEmail) is registered with Google Sign-In and has no password set. Please tap "Sign in with Google".',
+        'wrong-login-method',
+      );
+    }
     try {
       final credential = await a.signInWithEmailAndPassword(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
       );
       final user = credential.user;
       if (user == null) {
         throw const AuthFailure('User not found after sign in');
       }
+      final existingByEmail = await _findProfileByEmail(cleanEmail);
+      if (existingByEmail != null && existingByEmail.uid != user.uid) {
+        try {
+          await a.signOut();
+        } catch (_) {}
+        throw AuthFailure(
+          'An account with $cleanEmail already exists under another sign-in method (such as Google Sign-In). Please tap "Sign in with Google" to access your account.',
+          'account-exists-with-different-credential',
+        );
+      }
+      await _recordAuthProvider(
+        user.email ?? cleanEmail,
+        'password',
+        uid: user.uid,
+      );
       return user;
     } on FirebaseAuthException catch (e) {
+      if (e.code == 'wrong-password' ||
+          e.code == 'invalid-credential' ||
+          e.code == 'user-not-found') {
+        final providers = await _getRegisteredProvidersForEmail(cleanEmail);
+        if (providers.contains('google') && !providers.contains('password')) {
+          throw AuthFailure(
+            'This email ($cleanEmail) is registered with Google Sign-In and has no password set. Please tap "Sign in with Google".',
+            e.code,
+          );
+        }
+        if (providers.contains('google')) {
+          throw AuthFailure(
+            'Invalid password. If you signed in with Google using $cleanEmail, please tap "Sign in with Google".',
+            e.code,
+          );
+        }
+      }
       throw AuthFailure(e.message ?? 'Failed to log in', e.code);
     } catch (e) {
       if (e is AppException) rethrow;
@@ -320,77 +508,88 @@ class AuthRepository {
         ..addScope('profile')
         ..setCustomParameters({'prompt': 'select_account'});
 
-      if (kIsWeb && a != null) {
-        final cred = await a.signInWithPopup(googleProvider);
-        firebaseUser = cred.user;
-      } else if (!kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.android ||
-              defaultTargetPlatform == TargetPlatform.iOS)) {
-        try {
-          final googleSignIn = GoogleSignIn(scopes: ['email', 'profile']);
+      try {
+        if (kIsWeb && a != null) {
+          final cred = await a.signInWithPopup(googleProvider);
+          firebaseUser = cred.user;
+        } else if (!kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS)) {
           try {
-            await googleSignIn.signOut();
-          } catch (_) {}
-          final googleAccount = await googleSignIn.signIn();
-          if (googleAccount == null) {
-            throw const AuthFailure('Google Sign-In was cancelled.', 'cancelled');
-          }
-          resolvedEmail = googleAccount.email;
-          resolvedName = googleAccount.displayName ??
-              googleAccount.email.split('@').first;
-          resolvedUid = 'google-${googleAccount.id}';
-
-          if (a != null) {
+            final googleSignIn = GoogleSignIn(scopes: ['email', 'profile']);
             try {
-              final googleAuth = await googleAccount.authentication;
-              if (googleAuth.accessToken != null || googleAuth.idToken != null) {
-                final credential = GoogleAuthProvider.credential(
-                  accessToken: googleAuth.accessToken,
-                  idToken: googleAuth.idToken,
-                );
-                final userCred = await a.signInWithCredential(credential);
-                firebaseUser = userCred.user;
-              }
-            } catch (_) {
-              // If Firebase credential exchange fails (e.g. SHA-1 propagation delay),
-              // try Firebase web provider popup or proceed with authenticated GoogleSignInAccount
+              await googleSignIn.signOut();
+            } catch (_) {}
+            final googleAccount = await googleSignIn.signIn();
+            if (googleAccount == null) {
+              throw const AuthFailure('Google Sign-In was cancelled.', 'cancelled');
+            }
+            resolvedEmail = googleAccount.email;
+            resolvedName = googleAccount.displayName ??
+                googleAccount.email.split('@').first;
+            resolvedUid = 'google-${googleAccount.id}';
+
+            if (a != null) {
               try {
+                final googleAuth = await googleAccount.authentication;
+                if (googleAuth.accessToken != null ||
+                    googleAuth.idToken != null) {
+                  final credential = GoogleAuthProvider.credential(
+                    accessToken: googleAuth.accessToken,
+                    idToken: googleAuth.idToken,
+                  );
+                  final userCred = await a.signInWithCredential(credential);
+                  firebaseUser = userCred.user;
+                }
+              } on FirebaseAuthException catch (e) {
+                if (e.code == 'account-exists-with-different-credential') {
+                  rethrow;
+                }
                 final userCred = await a.signInWithProvider(googleProvider);
                 firebaseUser = userCred.user;
-              } catch (_) {}
+              }
+            }
+          } on FirebaseAuthException {
+            rethrow;
+          } catch (e) {
+            if (e is AuthFailure && e.code == 'cancelled') rethrow;
+            if (a != null) {
+              final userCred = await a.signInWithProvider(googleProvider);
+              firebaseUser = userCred.user;
+            } else {
+              rethrow;
             }
           }
-        } catch (e) {
-          if (e is AuthFailure && e.code == 'cancelled') rethrow;
-          if (a != null) {
-            final userCred = await a.signInWithProvider(googleProvider);
-            firebaseUser = userCred.user;
-          } else {
-            rethrow;
-          }
+        } else if (a != null) {
+          final userCred = await a.signInWithProvider(googleProvider);
+          firebaseUser = userCred.user;
+        } else {
+          throw const AuthFailure(
+            'Google Sign-In requires Gmail account selection',
+            'popup-required',
+          );
         }
-      } else if (a != null) {
-        final userCred = await a.signInWithProvider(googleProvider);
-        firebaseUser = userCred.user;
-      } else {
-        throw const AuthFailure('Google Sign-In requires Gmail account selection', 'popup-required');
-      }
-    } else if (a != null) {
-      if (kReleaseMode) {
-        throw const AuthFailure(
-          'Unverified email bypass is disabled in release builds.',
-          'unverified-google-auth',
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'account-exists-with-different-credential') {
+          throw AuthFailure(
+            'An account with ${e.email ?? resolvedEmail ?? 'this email'} already exists under Email & Password login. Please sign in manually with your email and password.',
+            'account-exists-with-different-credential',
+          );
+        }
+        if (e.code == 'popup-closed-by-user' ||
+            e.code == 'cancelled-popup-request') {
+          throw const AuthFailure('Google Sign-In was cancelled.', 'cancelled');
+        }
+        throw AuthFailure(
+          e.message ?? 'Google Sign-In failed.',
+          e.code,
         );
       }
-      // Fallback email provided (debug/test Gmail picker modal)
-      try {
-        final credential = GoogleAuthProvider.credential(
-          idToken: 'mock-id-token-$resolvedEmail',
-          accessToken: 'mock-access-token-$resolvedEmail',
-        );
-        final userCred = await a.signInWithCredential(credential);
-        firebaseUser = userCred.user;
-      } catch (_) {}
+    } else if (kReleaseMode && a != null) {
+      throw const AuthFailure(
+        'Unverified email bypass is disabled in release builds.',
+        'unverified-google-auth',
+      );
     }
 
     if (kReleaseMode && a != null && firebaseUser == null) {
@@ -401,8 +600,8 @@ class AuthRepository {
     }
 
     final finalEmail = (firebaseUser?.email?.isNotEmpty == true)
-        ? firebaseUser!.email!
-        : (resolvedEmail ?? 'user@gmail.com');
+        ? _normalizeEmail(firebaseUser!.email!)
+        : _normalizeEmail(resolvedEmail ?? 'user@gmail.com');
     final finalName = (firebaseUser?.displayName?.isNotEmpty == true)
         ? firebaseUser!.displayName!
         : (resolvedName?.isNotEmpty == true
@@ -415,10 +614,40 @@ class AuthRepository {
 
     if (col != null) {
       try {
-        final existingDoc = await col.doc(finalUid).get();
-        if (existingDoc.exists && existingDoc.data() != null) {
-          return UserProfile.fromMap(existingDoc.data()!, uid: finalUid);
+        if (firebaseUser != null) {
+          final existingDoc = await col.doc(finalUid).get();
+          if (existingDoc.exists && existingDoc.data() != null) {
+            await _recordAuthProvider(finalEmail, 'google', uid: finalUid);
+            return UserProfile.fromMap(existingDoc.data()!, uid: finalUid);
+          }
+
+          final existingByEmail = await _findProfileByEmail(finalEmail);
+          if (existingByEmail != null && existingByEmail.uid != finalUid) {
+            try {
+              await a?.signOut();
+            } catch (_) {}
+            throw AuthFailure(
+              'An account with $finalEmail already exists under manual Email & Password login. Please sign in manually with your email and password to keep the same account.',
+              'account-exists-with-different-credential',
+            );
+          }
+        } else {
+          final existingByEmail = await _findProfileByEmail(finalEmail);
+          if (existingByEmail != null) {
+            await _recordAuthProvider(
+              finalEmail,
+              'google',
+              uid: existingByEmail.uid,
+            );
+            return existingByEmail;
+          }
+          final existingDoc = await col.doc(finalUid).get();
+          if (existingDoc.exists && existingDoc.data() != null) {
+            await _recordAuthProvider(finalEmail, 'google', uid: finalUid);
+            return UserProfile.fromMap(existingDoc.data()!, uid: finalUid);
+          }
         }
+
         final profile = UserProfile(
           uid: finalUid,
           name: finalName,
@@ -433,11 +662,16 @@ class AuthRepository {
         );
         await col.doc(finalUid).set({
           ...profile.toMap(),
+          'emailLower': finalEmail,
+          'authProviders': ['google'],
           'authProvider': 'google',
           'createdAt': FieldValue.serverTimestamp(),
         });
+        await _recordAuthProvider(finalEmail, 'google');
         return profile;
-      } catch (_) {}
+      } catch (e) {
+        if (e is AppException) rethrow;
+      }
     }
 
     return UserProfile(

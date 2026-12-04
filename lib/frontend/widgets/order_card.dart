@@ -19,7 +19,6 @@ class OrderCard extends StatelessWidget {
     this.onAdvance,
     this.onMarkPaid,
     this.onCancel,
-    this.onUpdateRiderGps,
     this.isStaffView = false,
   });
 
@@ -30,7 +29,6 @@ class OrderCard extends StatelessWidget {
   final VoidCallback? onAdvance;
   final VoidCallback? onMarkPaid;
   final VoidCallback? onCancel;
-  final VoidCallback? onUpdateRiderGps;
   final bool isStaffView;
 
   String _itemsSummary() {
@@ -220,11 +218,7 @@ class OrderCard extends StatelessWidget {
             if ((onMarkPaid != null &&
                     order.paymentStatus != PaymentStatus.paid &&
                     order.status != OrderStatus.cancelled) ||
-                (onCancel != null && order.canStaffCancel) ||
-                (onUpdateRiderGps != null &&
-                    order.type == OrderType.delivery &&
-                    (order.status == OrderStatus.ready ||
-                        order.status == OrderStatus.outForDelivery))) ...[
+                (onCancel != null && order.canStaffCancel)) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -242,15 +236,6 @@ class OrderCard extends StatelessWidget {
                     GhostButton(
                       label: 'Cancel order',
                       onPressed: onCancel,
-                    ),
-                  if (onUpdateRiderGps != null &&
-                      order.type == OrderType.delivery &&
-                      (order.status == OrderStatus.ready ||
-                          order.status == OrderStatus.outForDelivery))
-                    GhostButton(
-                      label: 'Advance Rider GPS',
-                      icon: Icons.delivery_dining_rounded,
-                      onPressed: onUpdateRiderGps,
                     ),
                 ],
               ),

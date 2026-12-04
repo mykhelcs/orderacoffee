@@ -14,6 +14,7 @@ import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_provider.dart';
 import 'package:orderacoffee/frontend/features/driver/driver_screen.dart';
 import 'package:orderacoffee/frontend/features/orders/orders_provider.dart';
+import 'package:orderacoffee/frontend/widgets/live_order_map.dart';
 
 class FakeAuthNotifier extends StateNotifier<AuthState> implements AuthNotifier {
   FakeAuthNotifier(UserProfile profile) : super(AuthState(profile: profile));
@@ -104,15 +105,15 @@ void main() {
       expect(find.textContaining('Motorcycle • XYZ-7890 • ⭐ 4.8'), findsOneWidget);
       expect(find.text('Online'), findsOneWidget);
 
-      // Available Orders Pool shows ONLY ready orders, hiding preparing orders
-      expect(find.text('Available Orders Pool (1)'), findsOneWidget);
+      // Available Ready Delivery Queue shows ONLY ready orders, hiding preparing orders
+      expect(find.text('Ready for Pickup & Delivery (1)'), findsOneWidget);
       expect(find.text('Pia Wurtzbach'), findsOneWidget);
       expect(find.text('Hidden Preparing Order'), findsNothing);
       expect(find.text('+₱45 Fee'), findsOneWidget);
-      expect(find.text('Accept Delivery'), findsOneWidget);
+      expect(find.text('Out for Delivery'), findsOneWidget);
     });
 
-    testWidgets('Tapping Accept Delivery switches to Active Delivery in progress', (tester) async {
+    testWidgets('Tapping Out for Delivery switches to Active Delivery with Live GPS Tracker', (tester) async {
       final fakeFs = FakeFirebaseFirestore();
       final orderRepo = OrderRepository(firestore: fakeFs);
       final userRepo = UserRepository(firestore: fakeFs);
@@ -156,16 +157,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap Accept Delivery
-      await tester.tap(find.text('Accept Delivery'));
+      // Toggle Out for Delivery as confirmation of pickup
+      await tester.tap(find.text('Out for Delivery'));
       await tester.pumpAndSettle();
 
       // Active view verification (order transitioned ready -> out_for_delivery)
       expect(find.text('ACTIVE DELIVERY IN PROGRESS'), findsOneWidget);
+      expect(find.byType(LiveOrderMap), findsOneWidget);
       expect(find.textContaining('Cebu IT Park Unit 401'), findsWidgets);
       expect(find.text('Call Customer'), findsOneWidget);
-      expect(find.text('Advance GPS'), findsOneWidget);
+      expect(find.text('Advance Rider GPS'), findsOneWidget);
       expect(find.textContaining('Complete & Collect'), findsOneWidget);
+
+      final notifs = await fakeFs
+          .collection('notifications')
+          .where('recipientTarget', isEqualTo: 'cust_9')
+          .get();
+      expect(
+        notifs.docs.any((d) => d.data()['type'] == 'out_for_delivery'),
+        isTrue,
+      );
     });
 
     testWidgets('Real OrderRepository stream includes completed deliveries for Today Earnings and persists online toggle', (tester) async {
@@ -481,16 +492,78 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Order marked Ready ("Awaiting Rider Pickup" on staff side) shows up on rider side
-      expect(find.text('Available Orders Pool (1)'), findsOneWidget);
+      // Order marked Ready shows up automatically on single-driver dashboard
+      expect(find.text('Ready for Pickup & Delivery (1)'), findsOneWidget);
       expect(find.text('Pool Customer'), findsOneWidget);
-      expect(find.text('Accept Delivery'), findsOneWidget);
+      expect(find.text('Out for Delivery'), findsOneWidget);
 
       // Pull-to-refresh RefreshIndicator is present and responds to downward drag
       expect(find.byType(RefreshIndicator), findsOneWidget);
       await tester.drag(find.text('Pool Customer'), const Offset(0, 300));
       await tester.pumpAndSettle();
       expect(find.text('Pool Customer'), findsOneWidget);
+    });
+
+    testWidgets('Single driver sees ready & active delivery orders regardless of stale driverId or deliveryPoolOpen', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final staleAssignedReady = Order(
+        id: 'ORD-STALE-READY',
+        userId: 'cust_stale_1',
+        userName: 'Stale Ready Customer',
+        items: const [
+          OrderItem(itemId: 'latte', name: 'Latte', qty: 1, unitPrice: 140),
+        ],
+        total: 185,
+        type: OrderType.delivery,
+        address: 'Banilad Town Centre',
+        deliveryPoolOpen: false,
+        driverId: 'other-session-uid',
+        driverName: 'Driver User',
+        status: OrderStatus.ready,
+        payment: PaymentMethod.cash,
+        createdAt: DateTime.now(),
+      );
+
+      final otherUidActive = Order(
+        id: 'ORD-OTHER-ACT',
+        userId: 'cust_other_act',
+        userName: 'Active Other Session Customer',
+        items: const [
+          OrderItem(itemId: 'mocha', name: 'Mocha', qty: 1, unitPrice: 150),
+        ],
+        total: 195,
+        type: OrderType.delivery,
+        address: 'Cebu IT Park',
+        deliveryPoolOpen: false,
+        driverId: 'other-session-uid',
+        driverName: 'Driver User',
+        status: OrderStatus.outForDelivery,
+        payment: PaymentMethod.cash,
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        createDriverTestWidget(orders: [otherUidActive, staleAssignedReady]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('ACTIVE DELIVERY IN PROGRESS'), findsOneWidget);
+      expect(find.text('Active Other Session Customer'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Ready for Pickup & Delivery (1)'),
+        200,
+      );
+      expect(find.text('Ready for Pickup & Delivery (1)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Stale Ready Customer'),
+        200,
+      );
+      expect(find.text('Stale Ready Customer'), findsOneWidget);
     });
   });
 }

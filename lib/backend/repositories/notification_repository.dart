@@ -488,9 +488,9 @@ class NotificationRepository {
               recipientTarget: customerUid,
               orderId: order.id,
               type: NotificationEventType.outForDelivery,
-              title: 'Out for Delivery ($code)',
+              title: 'Order Picked Up & On the Way ($code)',
               message:
-                  '${(order.driverName ?? '').trim().isNotEmpty ? order.driverName : 'Your rider'} is on the way to ${order.address ?? 'your location'}.',
+                  '${(order.driverName ?? '').trim().isNotEmpty ? order.driverName : 'Your rider'} has picked up your order and is on the way to ${order.address ?? 'your location'}.',
               actorId: actorId,
               actorRole: actorRole ?? 'driver',
               orderType: order.type.value,

@@ -34,7 +34,8 @@ final paymongoServiceProvider = Provider<PayMongoService>((ref) {
 
 final notificationEventRepositoryProvider =
     Provider<NotificationRepository>((ref) {
-  return NotificationRepository();
+  final orderFs = ref.watch(orderRepositoryProvider).firestore;
+  return NotificationRepository(firestore: orderFs);
 });
 
 final receiptEmailServiceProvider = Provider<ReceiptEmailService>((ref) {

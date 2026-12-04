@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -325,8 +326,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     setState(() => _errorMessage = null);
 
     Map<String, String>? selectedAccount;
-    if (!kReleaseMode) {
-      // Debug/test helper popup for local/web emulator demos without SHA-1 OAuth setup.
+    if (!kReleaseMode && Firebase.apps.isEmpty) {
+      // Offline/test helper popup only when Firebase is uninitialized (unit/widget tests).
       selectedAccount = await _showGmailLoginPopup();
       if (selectedAccount == null || !mounted) return;
     }

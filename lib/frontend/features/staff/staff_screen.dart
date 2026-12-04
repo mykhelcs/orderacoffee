@@ -1240,11 +1240,7 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                               order.status ==
                                                       OrderStatus.outForDelivery
                                                   ? 'Out for delivery${(order.driverName ?? '').trim().isNotEmpty ? ' with ${order.driverName}' : ''}'
-                                                  : ((order.driverName ?? '')
-                                                          .trim()
-                                                          .isNotEmpty
-                                                      ? 'Assigned to ${order.driverName} — Awaiting Pickup'
-                                                      : 'Awaiting Rider Pickup'),
+                                                  : 'Awaiting Rider Pickup',
                                               style: GoogleFonts.figtree(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w700,

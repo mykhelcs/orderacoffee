@@ -252,8 +252,7 @@ void main() {
       expect(find.text('ADMIN'), findsOneWidget);
     });
 
-    testWidgets('OrderDetailsModal driver assignment shows phone fallback and SnackBar', (tester) async {
-      final fakeOrderRepo = _FakeOrderRepository();
+    testWidgets('OrderDetailsModal omits manual Assign/Reassign driver and Advance GPS controls', (tester) async {
       final deliveryOrder = Order(
         id: 'ORD-DEL-1',
         userId: 'customer_1',
@@ -270,24 +269,17 @@ void main() {
         deliveryFee: 50.0,
         total: 220.0,
         type: OrderType.delivery,
-        status: OrderStatus.preparing,
+        status: OrderStatus.ready,
         payment: PaymentMethod.cash,
         paymentStatus: PaymentStatus.pending,
         createdAt: DateTime.now(),
-      );
-      const driverWithoutPhone = UserProfile(
-        uid: 'driver-1',
-        name: 'Driver One',
-        email: 'driver1@cafego.ph',
-        phone: '',
-        role: 'driver',
       );
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            orderRepositoryProvider.overrideWithValue(fakeOrderRepo),
-            allUsersStreamProvider.overrideWith((ref) => Stream.value([driverWithoutPhone])),
+            orderRepositoryProvider.overrideWithValue(_FakeOrderRepository()),
+            allUsersStreamProvider.overrideWith((ref) => Stream.value(const [])),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -298,18 +290,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Assign'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Driver One'), findsOneWidget);
-      expect(find.text('No phone • Motorcycle'), findsOneWidget);
-
-      await tester.tap(find.text('Driver One'));
-      await tester.pumpAndSettle();
-
-      expect(fakeOrderRepo.assignedOrderId, 'ORD-DEL-1');
-      expect(fakeOrderRepo.assignedDriverId, 'driver-1');
-      expect(find.text('Assigned delivery to Driver One'), findsOneWidget);
+      expect(find.text('Assign'), findsNothing);
+      expect(find.text('Reassign'), findsNothing);
+      expect(find.text('Advance GPS'), findsNothing);
+      expect(find.text('Advance Rider GPS'), findsNothing);
+      expect(find.textContaining('Driver Dashboard'), findsOneWidget);
     });
 
     testWidgets('Orders and Analytics tabs reflect completed and cancelled orders', (tester) async {
@@ -483,15 +468,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Delivery in Ready offers Mark as out for delivery (NOT Mark as completed)
+      // Delivery in Ready offers fallback Mark as out for delivery (NOT Mark as completed)
+      // and must NOT expose Advance Rider GPS on Admin side
       expect(find.text('Mark as out for delivery'), findsOneWidget);
       expect(find.text('Mark as completed'), findsNothing);
+      expect(find.text('Advance Rider GPS'), findsNothing);
 
-      // Open details modal -> only 1 Mark Payment Paid button
+      // Open details modal -> only 1 Mark Payment Paid button, and no Advance GPS / Reassign
       await tester.tap(find.text('Delivery Customer'));
       await tester.pumpAndSettle();
       expect(find.text('Mark Payment Paid'), findsOneWidget);
       expect(find.text('Mark Payment as Paid'), findsNothing);
+      expect(find.text('Advance GPS'), findsNothing);
+      expect(find.text('Assign'), findsNothing);
+      expect(find.text('Reassign'), findsNothing);
     });
 
     testWidgets('Orders tab paginates with 10 orders per page and switches pages cleanly', (tester) async {

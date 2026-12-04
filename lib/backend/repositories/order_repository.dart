@@ -1897,38 +1897,23 @@ class OrderRepository {
     });
   }
 
-  /// Stream delivery orders for a driver using least-privilege queries:
-  /// assigned orders (`driverId == uid`) + open ready pool (`deliveryPoolOpen == true`).
+  /// Stream all delivery orders for the single-driver dashboard & tracking metrics.
   Stream<List<Order>> watchDeliveryOrders({String? driverUid}) {
     return Stream<List<Order>>.multi((controller) async {
       await _ensureFallbackLoaded();
       final col = _ordersCol;
-      final cleanDriverUid = driverUid?.trim() ?? '';
-      List<Order> assignedFirestore = const [];
-      List<Order> poolFirestore = const [];
-      List<Order> legacyAllFirestore = const [];
-      bool hasAssignedEmitted = col == null || cleanDriverUid.isEmpty;
-      bool hasPoolEmitted = col == null;
-      bool hasLegacyEmitted = col == null || cleanDriverUid.isNotEmpty;
+      List<Order> deliveryFirestore = const [];
+      bool hasFsEmitted = col == null;
       StreamSubscription<Map<String, Order>>? fallbackSub;
-      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? assignedSub;
-      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? poolSub;
-      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? legacySub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? fsSub;
 
       void emit() {
         if (controller.isClosed) return;
-        final fsCombined = <String, Order>{
-          for (final o in legacyAllFirestore) o.id: o,
-          for (final o in poolFirestore) o.id: o,
-          for (final o in assignedFirestore) o.id: o,
-        };
-        final merged = _mergeOrders(fsCombined.values.toList())
+        final merged = _mergeOrders(deliveryFirestore)
             .where((o) => o.type == OrderType.delivery)
             .toList()
           ..sort(_compareNewestFirst);
-        final allReady =
-            hasAssignedEmitted && hasPoolEmitted && hasLegacyEmitted;
-        if (allReady || merged.isNotEmpty) {
+        if (hasFsEmitted || merged.isNotEmpty) {
           controller.add(merged);
         }
       }
@@ -1938,64 +1923,26 @@ class OrderRepository {
       fallbackSub = _fallbackOrdersController.stream.listen((_) => emit());
 
       if (col != null) {
-        if (cleanDriverUid.isNotEmpty) {
-          assignedSub = col
-              .where('type', isEqualTo: OrderType.delivery.value)
-              .where('driverId', isEqualTo: cleanDriverUid)
-              .snapshots()
-              .listen(
-                (s) {
-                  hasAssignedEmitted = true;
-                  assignedFirestore = s.docs.map(Order.fromFirestore).toList();
-                  emit();
-                },
-                onError: (e) {
-                  debugPrint('[Driver Assigned Stream] $e');
-                  hasAssignedEmitted = true;
-                  emit();
-                },
-              );
-          poolSub = col
-              .where('type', isEqualTo: OrderType.delivery.value)
-              .where('status', isEqualTo: OrderStatus.ready.value)
-              .where('deliveryPoolOpen', isEqualTo: true)
-              .snapshots()
-              .listen(
-                (s) {
-                  hasPoolEmitted = true;
-                  poolFirestore = s.docs.map(Order.fromFirestore).toList();
-                  emit();
-                },
-                onError: (e) {
-                  debugPrint('[Driver Pool Stream] $e');
-                  hasPoolEmitted = true;
-                  emit();
-                },
-              );
-        } else {
-          hasPoolEmitted = true;
-          legacySub = col
-              .where('type', isEqualTo: OrderType.delivery.value)
-              .snapshots()
-              .listen(
-                (s) {
-                  hasLegacyEmitted = true;
-                  legacyAllFirestore = s.docs.map(Order.fromFirestore).toList();
-                  emit();
-                },
-                onError: (_) {
-                  hasLegacyEmitted = true;
-                  emit();
-                },
-              );
-        }
+        fsSub = col
+            .where('type', isEqualTo: OrderType.delivery.value)
+            .snapshots()
+            .listen(
+              (s) {
+                hasFsEmitted = true;
+                deliveryFirestore = s.docs.map(Order.fromFirestore).toList();
+                emit();
+              },
+              onError: (e) {
+                debugPrint('[Driver Delivery Stream] $e');
+                hasFsEmitted = true;
+                emit();
+              },
+            );
       }
 
       controller.onCancel = () async {
         await fallbackSub?.cancel();
-        await assignedSub?.cancel();
-        await poolSub?.cancel();
-        await legacySub?.cancel();
+        await fsSub?.cancel();
       };
     });
   }
@@ -2074,6 +2021,95 @@ class OrderRepository {
             shouldMoveOutForDelivery ? OrderStatus.outForDelivery : local.status,
         driverStatus:
             shouldMoveOutForDelivery ? 'out_for_delivery' : 'assigned',
+        updatedAt: DateTime.now(),
+      );
+      if (col == null) {
+        _unsyncedOrderIds.add(orderId);
+        unawaited(_saveFallbackOrdersToPrefs());
+      } else {
+        _unsyncedOrderIds.remove(orderId);
+      }
+      _notifyFallback();
+    }
+  }
+
+  /// Confirms driver pickup and transitions a single-driver delivery order to Out for Delivery.
+  Future<void> driverMarkOutForDelivery(
+    String orderId, {
+    required String driverId,
+    required String driverName,
+    String? driverPhone,
+  }) async {
+    await _ensureFallbackLoaded();
+    final local = _fallbackOrders[orderId];
+    final col = _ordersCol;
+    final cleanDriverId = driverId.trim();
+    final cleanDriverName =
+        driverName.trim().isNotEmpty ? driverName.trim() : 'Delivery Rider';
+
+    if (col != null) {
+      try {
+        final docRef = col.doc(orderId);
+        final snapshot = await docRef.get();
+        if (!snapshot.exists) {
+          if (local == null) {
+            throw NotFoundFailure('Order not found: $orderId');
+          }
+        } else {
+          final data = snapshot.data() ?? {};
+          final currentStatus = OrderStatus.fromString(
+            (data['status'] as String?) ?? 'received',
+          );
+          if (currentStatus == OrderStatus.outForDelivery) {
+            return;
+          }
+          if (currentStatus != OrderStatus.ready) {
+            throw OrderStateFailure(
+              'Order must be Ready before marking Out for Delivery (current: ${currentStatus.value}).',
+            );
+          }
+          final hasRiderGps = data['riderLat'] != null && data['riderLng'] != null;
+          final initLat = (data['branchLat'] as num?)?.toDouble() ??
+              LocationService.defaultBranch.coordinates.latitude;
+          final initLng = (data['branchLng'] as num?)?.toDouble() ??
+              LocationService.defaultBranch.coordinates.longitude;
+
+          await docRef.update({
+            'driverId': cleanDriverId,
+            'driverName': cleanDriverName,
+            if (driverPhone != null && driverPhone.trim().isNotEmpty)
+              'driverPhone': driverPhone.trim(),
+            'deliveryPoolOpen': false,
+            'status': OrderStatus.outForDelivery.value,
+            'driverStatus': 'out_for_delivery',
+            if (!hasRiderGps) ...{
+              'riderLat': initLat,
+              'riderLng': initLng,
+            },
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (e) {
+        debugPrint('[Driver Pickup] Failed to mark order Out for Delivery: $e');
+        _rethrowFirestoreError(e, 'starting delivery');
+      }
+    }
+
+    if (local != null) {
+      final hasRiderGps = local.riderLat != null && local.riderLng != null;
+      _fallbackOrders[orderId] = local.copyWith(
+        driverId: cleanDriverId,
+        driverName: cleanDriverName,
+        driverPhone: driverPhone,
+        deliveryPoolOpen: false,
+        status: OrderStatus.outForDelivery,
+        driverStatus: 'out_for_delivery',
+        riderLat: hasRiderGps
+            ? local.riderLat
+            : (local.branchLat ?? LocationService.defaultBranch.coordinates.latitude),
+        riderLng: hasRiderGps
+            ? local.riderLng
+            : (local.branchLng ?? LocationService.defaultBranch.coordinates.longitude),
         updatedAt: DateTime.now(),
       );
       if (col == null) {
