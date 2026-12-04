@@ -93,12 +93,13 @@ lib/
 
 ---
 
-## Scope & Boundaries
+## Scope, Boundaries & Intentional Limitations
 
-- **Single-Shop Focus:** Built for CafeGO single-branch operations (no multi-merchant marketplace routing).
-- **Digital & Cash Payments:** Supports Stripe Sandbox Card, PayMongo (GCash/Maya), Counter, and COD without physical POS swipe hardware.
-- **In-House Courier Flow:** Uses CafeGO's integrated Driver workspace rather than third-party fleet dispatch APIs.
-- **Online Sync Required:** Active internet connectivity is required to keep inventory and order states synchronized.
+- **Single-Brand & Fixed Cebu Branches:** Built for CafeGO operations with 4 pre-configured Cebu City branches (`IT Park`, `Ayala Center Cebu`, `Fuente Osmeña`, `SM Seaside`) and nearest-branch auto-selection at checkout; multi-merchant marketplace routing and dynamic branch-management CRUD are out of scope.
+- **Sandbox Payments & No Physical POS:** Supports Stripe Sandbox Card, PayMongo (GCash/Maya), Pay-at-Counter, and COD in academic test mode without live bank settlement or physical EMV card-swipe POS hardware.
+- **In-House Single-Driver Dispatch & Estimated Routing (No Paid Live-Traffic API):** Uses CafeGO's integrated single-driver workspace rather than third-party courier APIs (GrabExpress/Lalamove) or multi-rider batch optimization. Dynamic ETA uses free **OpenStreetMap OSRM** road routing (with a deterministic `1.35×` Haversine / `22 km/h` fallback) and intentionally omits paid live traffic congestion APIs (e.g., Google Maps Traffic) and weather delay feeds.
+- **Fixed Business Rule Constants:** Delivery fee tiers (`₱45` base up to `2 km`, `+₱10/km`, free `>= ₱500`), loyalty goal (`8 stamps` = `₱140` off), driver commission summary, dine-in table list (`Open Seating`, `Table 1–6`, `Bar Counter`, `Al Fresco`), and ETA prep weights (`5 min` base, `+2 min`/item, `+2 min`/queue order) are modeled as deterministic constants rather than a runtime ERP/pricing-rules builder.
+- **Firebase Spark (Free Tier) & Online Sync Requirement:** Engineered for zero-cost Firebase Spark hosting (Cloudinary unsigned CDN + Gmail SMTP instead of paid Blaze Cloud Functions/Storage). Active internet connectivity is required for real-time inventory accuracy, geocoding, and routing; offline order queueing is intentionally disabled to prevent overselling.
 
 ---
 

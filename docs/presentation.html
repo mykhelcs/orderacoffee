@@ -746,8 +746,8 @@
       <section class="slide">
         <div class="slide-header">
           <div>
-            <div class="kicker">04 · Project Scope</div>
-            <h2 class="slide-title">Scope &amp; Intentional Boundaries</h2>
+            <div class="kicker">04 · Project Scope &amp; Limitations</div>
+            <h2 class="slide-title">Scope &amp; Intentional Limitations</h2>
           </div>
           <span class="slide-num">05 / 10</span>
         </div>
@@ -757,20 +757,20 @@
               <span class="pill">Included</span>
               <h3>What CafeGO Covers</h3>
               <ul class="points">
-                <li>Single-branch coffeehouse ordering and operations</li>
-                <li>Pickup, Dine-In (with table number), and GPS-pinned Delivery</li>
-                <li>Cashless (Card, GCash, Maya) and Cash payments</li>
-                <li>Android mobile app and responsive web support</li>
+                <li>Single-brand coffeehouse ordering across 4 Cebu City branches</li>
+                <li>Pickup, Dine-In (table picker), and GPS-pinned Delivery with dynamic road ETA</li>
+                <li>Cashless sandbox (Stripe Card, GCash, Maya) and Cash / COD payments</li>
+                <li>100% Cloudinary-hosted catalog, Android app, and responsive Web build</li>
               </ul>
             </div>
             <div class="card-warm">
-              <span class="pill soft">Boundaries</span>
-              <h3>Out of Scope</h3>
+              <span class="pill soft">System Limitations</span>
+              <h3>Intentional Boundaries (Out of Scope)</h3>
               <ul class="points">
-                <li>Multi-merchant or franchise marketplace routing</li>
-                <li>Physical card-swipe POS hardware terminals</li>
-                <li>Third-party courier dispatch services (Grab / Lalamove)</li>
-                <li>Offline ordering (internet required for live stock accuracy)</li>
+                <li><strong>Fixed Branches &amp; Nearest-Only Lock:</strong> 4 pre-configured Cebu branches; no multi-merchant marketplace or runtime branch CRUD</li>
+                <li><strong>Estimated Routing Only:</strong> Free OSRM + Haversine fallback; no paid live traffic congestion API, weather feeds, or 3rd-party couriers (Grab/Lalamove)</li>
+                <li><strong>Sandbox Payments &amp; Fixed Rules:</strong> Test-mode gateways (no physical POS); delivery fee tiers, 8-stamp loyalty, tables, &amp; ETA weights are fixed constants</li>
+                <li><strong>Online &amp; Spark-Tier Only:</strong> Requires internet for live stock sync (no offline queueing) and uses free-tier Cloudinary + SMTP instead of paid Cloud Functions</li>
               </ul>
             </div>
           </div>
