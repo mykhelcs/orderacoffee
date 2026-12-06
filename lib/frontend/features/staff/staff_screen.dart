@@ -1050,12 +1050,9 @@ class _StaffScreenState extends ConsumerState<StaffScreen> {
                                             _cancelOrderFromKds(context, order),
                                       ),
                                     if (isUnpaid &&
+                                        order.type != OrderType.delivery &&
                                         order.status !=
-                                            OrderStatus.outForDelivery &&
-                                        (!isCodUnpaidDelivery ||
-                                            order.status ==
-                                                OrderStatus.preparing ||
-                                            order.status == OrderStatus.ready))
+                                            OrderStatus.outForDelivery)
                                       GhostButton(
                                         label: 'Receive Cash',
                                         icon: Icons.point_of_sale_rounded,

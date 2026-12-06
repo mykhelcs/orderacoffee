@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:orderacoffee/backend/models/order.dart';
+import 'package:orderacoffee/backend/services/analytics_aggregator.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/theme/theme.dart';
 
@@ -8,9 +9,13 @@ class AdminSalesChart extends StatelessWidget {
   const AdminSalesChart({
     super.key,
     required this.orders,
+    this.period = AnalyticsPeriod.weekly,
+    this.buckets,
   });
 
   final List<Order> orders;
+  final AnalyticsPeriod period;
+  final List<SalesChartBucket>? buckets;
 
   @override
   Widget build(BuildContext context) {
@@ -23,47 +28,83 @@ class AdminSalesChart extends StatelessWidget {
     final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
     final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
 
-    // Aggregate orders by time window or days
-    // Let's create 6 time buckets (e.g., 8am-10am, 10am-12pm, 12pm-2pm, 2pm-4pm, 4pm-6pm, 6pm-8pm)
-    final buckets = [
-      ('8-10 AM', 0.0, 0),
-      ('10-12 PM', 0.0, 0),
-      ('12-2 PM', 0.0, 0),
-      ('2-4 PM', 0.0, 0),
-      ('4-6 PM', 0.0, 0),
-      ('6-8 PM', 0.0, 0),
-    ];
+    final resolvedBuckets = buckets ??
+        AnalyticsAggregator.summarize(orders, period: period).buckets;
 
     double maxVal = 100.0;
-
-    for (final order in orders) {
-      if (order.status == OrderStatus.cancelled) continue;
-      final hour = order.createdAt?.hour ?? DateTime.now().hour;
-      int idx = 0;
-      if (hour < 10) {
-        idx = 0;
-      } else if (hour < 12) {
-        idx = 1;
-      } else if (hour < 14) {
-        idx = 2;
-      } else if (hour < 16) {
-        idx = 3;
-      } else if (hour < 18) {
-        idx = 4;
-      } else {
-        idx = 5;
-      }
-
-      final current = buckets[idx];
-      buckets[idx] = (
-        current.$1,
-        current.$2 + order.total,
-        current.$3 + 1,
-      );
-      if (buckets[idx].$2 > maxVal) {
-        maxVal = buckets[idx].$2;
+    for (final b in resolvedBuckets) {
+      if (b.revenue > maxVal) {
+        maxVal = b.revenue;
       }
     }
+
+    Widget buildBarColumn(SalesChartBucket b) {
+      final heightFactor = (b.revenue / maxVal).clamp(0.06, 1.0);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (b.revenue > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '₱${b.revenue.toStringAsFixed(0)}',
+                    maxLines: 1,
+                    style: GoogleFonts.figtree(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: brandCol,
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: FractionallySizedBox(
+                  heightFactor: heightFactor,
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: b.revenue > 0
+                            ? [brandCol, brandCol.withValues(alpha: 0.65)]
+                            : [
+                                lineCol.withValues(alpha: 0.4),
+                                lineCol.withValues(alpha: 0.7),
+                              ],
+                      ),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(6),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              b.label,
+              style: GoogleFonts.figtree(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: muteCol,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final useScrollable = resolvedBuckets.length > 7;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -79,7 +120,7 @@ class AdminSalesChart extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Hourly Revenue & Demand',
+                  period.chartTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.playfairDisplay(
@@ -97,7 +138,7 @@ class AdminSalesChart extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  'Today',
+                  period.badgeLabel,
                   style: GoogleFonts.figtree(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -112,66 +153,27 @@ class AdminSalesChart extends StatelessWidget {
           // Bar Chart Canvas
           SizedBox(
             height: 150,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: buckets.map((b) {
-                final heightFactor = (b.$2 / maxVal).clamp(0.06, 1.0);
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (b.$2 > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              '₱${b.$2.toStringAsFixed(0)}',
-                              style: GoogleFonts.figtree(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                color: brandCol,
-                              ),
+            child: useScrollable
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: resolvedBuckets
+                          .map(
+                            (b) => SizedBox(
+                              width: 46,
+                              child: buildBarColumn(b),
                             ),
-                          ),
-                        Flexible(
-                          child: FractionallySizedBox(
-                            heightFactor: heightFactor,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: [
-                                    brandCol,
-                                    brandCol.withValues(alpha: 0.65),
-                                  ],
-                                ),
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(6),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          b.$1,
-                          style: GoogleFonts.figtree(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w600,
-                            color: muteCol,
-                          ),
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                          )
+                          .toList(),
                     ),
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: resolvedBuckets
+                        .map((b) => Expanded(child: buildBarColumn(b)))
+                        .toList(),
                   ),
-                );
-              }).toList(),
-            ),
           ),
         ],
       ),

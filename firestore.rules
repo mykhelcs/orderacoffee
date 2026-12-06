@@ -258,7 +258,8 @@ service cloud.firestore {
         return isSignedIn() && (
           resource.data.recipientTarget == request.auth.uid ||
           (isStaff() && resource.data.recipientTarget == 'role:staff') ||
-          (isAdmin() && resource.data.recipientTarget == 'role:admin')
+          (isAdmin() && resource.data.recipientTarget == 'role:admin') ||
+          (isDriver() && resource.data.recipientTarget == 'role:driver')
         );
       }
 
@@ -282,12 +283,18 @@ service cloud.firestore {
            request.resource.data.recipientId == get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.userId &&
            request.resource.data.recipientTarget == request.resource.data.recipientId) ||
           (request.resource.data.recipientRole == 'driver' &&
-           request.resource.data.recipientId is string &&
-           request.resource.data.recipientId.size() > 0 &&
-           request.resource.data.recipientTarget == request.resource.data.recipientId &&
-           (request.resource.data.recipientId == get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.driverId ||
-            (isStaffOrAdmin() && request.resource.data.type in ['driver_assigned', 'driver_reassigned', 'order_cancelled']) ||
-            (isDriver() && request.resource.data.type in ['driver_assigned', 'driver_reassigned'] && request.resource.data.recipientId == request.auth.uid))) ||
+           (
+             (request.resource.data.recipientId is string &&
+              request.resource.data.recipientId.size() > 0 &&
+              request.resource.data.recipientTarget == request.resource.data.recipientId &&
+              (request.resource.data.recipientId == get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.driverId ||
+               (isStaffOrAdmin() && request.resource.data.type in ['driver_assigned', 'driver_reassigned', 'order_cancelled']) ||
+               (isDriver() && request.resource.data.type in ['driver_assigned', 'driver_reassigned'] && request.resource.data.recipientId == request.auth.uid))) ||
+             (isStaffOrAdmin() &&
+              (!('recipientId' in request.resource.data) || request.resource.data.recipientId == null) &&
+              request.resource.data.recipientTarget == 'role:driver' &&
+              request.resource.data.type in ['order_ready', 'order_cancelled'])
+           )) ||
           (request.resource.data.recipientRole in ['staff', 'admin'] &&
            (!('recipientId' in request.resource.data) || request.resource.data.recipientId == null) &&
            request.resource.data.recipientTarget == 'role:' + request.resource.data.recipientRole)
@@ -295,7 +302,7 @@ service cloud.firestore {
       allow update: if canReadNotification() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']) &&
         request.resource.data.isRead == true;
-      allow delete: if false;
+      allow delete: if canReadNotification();
     }
   }
 }

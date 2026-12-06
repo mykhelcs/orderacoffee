@@ -407,6 +407,30 @@ class NotificationRepository {
             null,
           ));
         }
+        if (order.type == OrderType.delivery) {
+          final phone = (order.customerPhone ?? '').trim();
+          notifications.add((
+            AppNotification(
+              id: '',
+              recipientId: null,
+              recipientRole: 'driver',
+              recipientTarget: 'role:driver',
+              orderId: order.id,
+              type: NotificationEventType.orderReady,
+              title: 'New Delivery Ready ($code)',
+              message:
+                  '${order.userName.isNotEmpty ? order.userName : 'Customer'} • ${order.address ?? 'Delivery location'} • ${peso(order.total)} (${order.payment.label}).',
+              actorId: actorId,
+              actorRole: actorRole ?? 'staff',
+              orderType: order.type.value,
+              deliveryAddress: order.address,
+              customerPhone: phone.isNotEmpty ? phone : null,
+              deliveryLat: order.deliveryLat,
+              deliveryLng: order.deliveryLng,
+            ),
+            null,
+          ));
+        }
         break;
 
       case NotificationEventType.driverAssigned:
@@ -683,6 +707,8 @@ class NotificationRepository {
       targets.add('role:staff');
     } else if (cleanRole == 'admin') {
       targets.add('role:admin');
+    } else if (cleanRole == 'driver') {
+      targets.add('role:driver');
     }
 
     return Stream<List<AppNotification>>.multi((controller) {
@@ -776,6 +802,54 @@ class NotificationRepository {
       if (!item.isRead) {
         await markAsRead(item.id);
       }
+    }
+  }
+
+  Future<void> deleteNotification(String notificationId) async {
+    final cleanId = notificationId.trim();
+    if (cleanId.isEmpty) return;
+
+    final removed = _localNotifications.remove(cleanId);
+    _dispatchedEventIds.remove(cleanId);
+    if (removed != null && !_localNotificationsController.isClosed) {
+      _localNotificationsController.add(Map.unmodifiable(_localNotifications));
+    }
+
+    final col = _notifCol;
+    if (col == null) return;
+    await col.doc(cleanId).delete();
+  }
+
+  Future<void> clearAllNotifications(List<AppNotification> items) async {
+    if (items.isEmpty) return;
+
+    var removedAnyLocal = false;
+    final ids = <String>[];
+    for (final item in items) {
+      final id = item.id.trim();
+      if (id.isEmpty) continue;
+      ids.add(id);
+      if (_localNotifications.remove(id) != null) {
+        removedAnyLocal = true;
+      }
+      _dispatchedEventIds.remove(id);
+    }
+    if (removedAnyLocal && !_localNotificationsController.isClosed) {
+      _localNotificationsController.add(Map.unmodifiable(_localNotifications));
+    }
+
+    final col = _notifCol;
+    if (col == null || ids.isEmpty) return;
+
+    final fs = col.firestore;
+    const chunkSize = 400;
+    for (int i = 0; i < ids.length; i += chunkSize) {
+      final end = (i + chunkSize) > ids.length ? ids.length : (i + chunkSize);
+      final batch = fs.batch();
+      for (final id in ids.sublist(i, end)) {
+        batch.delete(col.doc(id));
+      }
+      await batch.commit();
     }
   }
 }

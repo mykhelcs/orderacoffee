@@ -9,6 +9,7 @@ import 'package:orderacoffee/backend/models/menu_item.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/models/user_profile.dart';
 import 'package:orderacoffee/backend/seed/seed_menu_data.dart';
+import 'package:orderacoffee/backend/services/analytics_aggregator.dart';
 import 'package:orderacoffee/core/constants.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
@@ -39,6 +40,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   int _orderPage = 1;
   String _orderStatusFilter = 'All';
   String _menuCatFilter = 'All';
+  AnalyticsPeriod _analyticsPeriod = AnalyticsPeriod.weekly;
   final _orderSearchController = TextEditingController();
   final _menuSearchController = TextEditingController();
 
@@ -1288,20 +1290,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final queue = ref.watch(liveQueueStreamProvider).valueOrNull ?? [];
     final allOrders = ref.watch(allOrdersStreamProvider).valueOrNull ??
         [...completedToday, ...queue];
-    final topSelling = ref.watch(topSellingItemsProvider).valueOrNull ?? [];
+    final brandCol = isDark ? AppColors.brandDark : AppColors.brandLight;
 
-    final completedOrders =
-        allOrders.where((o) => o.status == OrderStatus.completed).toList();
-    final cancelledCount =
-        allOrders.where((o) => o.status == OrderStatus.cancelled).length;
-    final effectiveCompleted =
-        completedToday.isNotEmpty ? completedToday : completedOrders;
-
-    final todayRevenue =
-        effectiveCompleted.fold<double>(0.0, (sum, o) => sum + o.total);
-    final aov = effectiveCompleted.isNotEmpty
-        ? todayRevenue / effectiveCompleted.length
-        : 0.0;
+    final summary = AnalyticsAggregator.summarize(
+      allOrders,
+      period: _analyticsPeriod,
+    );
 
     return RefreshIndicator(
       onRefresh: _refreshAdminOrders,
@@ -1309,175 +1303,247 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          Text(
-            'Financial Overview',
-          style: GoogleFonts.playfairDisplay(fontSize: 20, fontWeight: FontWeight.bold, color: inkCol),
-        ),
-        const SizedBox(height: 12),
-
-        // 4 KPI Cards Grid
-        Row(
-          children: [
-            Expanded(
-              child: _MetricCard(
-                label: "Today's Revenue",
-                value: peso(todayRevenue),
-                subtitle: '${effectiveCompleted.length} completed',
-                cardBg: cardBg,
-                lineCol: lineCol,
-                inkCol: inkCol,
-                muteCol: muteCol,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Text(
+                'Financial Overview',
+                style: GoogleFonts.playfairDisplay(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: inkCol,
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _MetricCard(
-                label: 'Average Order Value',
-                value: peso(aov),
-                subtitle: 'AOV per ticket',
-                cardBg: cardBg,
-                lineCol: lineCol,
-                inkCol: inkCol,
-                muteCol: muteCol,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _MetricCard(
-                label: 'Active in Queue',
-                value: '${queue.length}',
-                subtitle: 'Pending fulfillment',
-                cardBg: cardBg,
-                lineCol: lineCol,
-                inkCol: inkCol,
-                muteCol: muteCol,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _MetricCard(
-                label: 'Completed / Cancelled',
-                value: '${effectiveCompleted.length} / $cancelledCount',
-                subtitle: 'Finalized orders',
-                cardBg: cardBg,
-                lineCol: lineCol,
-                inkCol: inkCol,
-                muteCol: muteCol,
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 20),
-
-        // ── Real-Time Dashboard Analytics Graphs ──
-        AdminSalesChart(orders: allOrders),
-        const SizedBox(height: 14),
-        AdminCategoryDistributionChart(orders: allOrders),
-        const SizedBox(height: 14),
-        AdminOrderStatusDistributionChart(orders: allOrders),
-
-        const SizedBox(height: 24),
-
-        // Top Selling Products Section
-        Text(
-          'Top Selling Items',
-          style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.bold, color: inkCol),
-        ),
-        const SizedBox(height: 12),
-
-        if (topSelling.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: lineCol),
-            ),
-            child: Center(
-              child: Text(
-                'Complete customer orders to view real-time sales leaderboards.',
-                style: GoogleFonts.figtree(color: muteCol),
-              ),
-            ),
-          )
-        else
-          Container(
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: lineCol),
-            ),
-            child: Column(
-              children: topSelling.asMap().entries.map((entry) {
-                final index = entry.key;
-                final item = entry.value;
-                final isLast = index == topSelling.length - 1;
-
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: isLast ? null : Border(bottom: BorderSide(color: lineCol)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        alignment: Alignment.center,
+              Container(
+                key: const Key('admin_analytics_period_selector'),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: lineCol),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: AnalyticsPeriod.values.map((period) {
+                    final selected = _analyticsPeriod == period;
+                    return InkWell(
+                      key: Key('analytics_period_${period.name}'),
+                      borderRadius: BorderRadius.circular(9),
+                      onTap: () => setState(() => _analyticsPeriod = period),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
                         decoration: BoxDecoration(
-                          color: index == 0
-                              ? const Color(0xFFD4A373)
-                              : (isDark ? const Color(0xFF3F3536) : const Color(0xFFE5DDD8)),
-                          shape: BoxShape.circle,
+                          color: selected ? brandCol : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
                         ),
                         child: Text(
-                          '#${index + 1}',
+                          period.label,
                           style: GoogleFonts.figtree(
                             fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: index == 0 ? Colors.white : inkCol,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? (isDark
+                                    ? AppColors.onBrandDark
+                                    : AppColors.onBrandLight)
+                                : muteCol,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item['name'] as String? ?? 'Product',
-                              style: GoogleFonts.figtree(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: inkCol,
-                              ),
-                            ),
-                            Text(
-                              '${item['qty']} sold',
-                              style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        peso((item['revenue'] as num?)?.toDouble() ?? 0.0),
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: inkCol,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // 4 KPI Cards Grid
+          Row(
+            children: [
+              Expanded(
+                child: _MetricCard(
+                  label: _analyticsPeriod.revenueCardTitle,
+                  value: peso(summary.revenue),
+                  subtitle: '${summary.completedCount} completed',
+                  cardBg: cardBg,
+                  lineCol: lineCol,
+                  inkCol: inkCol,
+                  muteCol: muteCol,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MetricCard(
+                  label: 'Average Order Value',
+                  value: peso(summary.averageOrderValue),
+                  subtitle: 'AOV (${_analyticsPeriod.badgeLabel})',
+                  cardBg: cardBg,
+                  lineCol: lineCol,
+                  inkCol: inkCol,
+                  muteCol: muteCol,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _MetricCard(
+                  label: 'Active in Queue',
+                  value: '${summary.activeInQueueCount}',
+                  subtitle: 'Pending fulfillment',
+                  cardBg: cardBg,
+                  lineCol: lineCol,
+                  inkCol: inkCol,
+                  muteCol: muteCol,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MetricCard(
+                  label: 'Completed / Cancelled',
+                  value: '${summary.completedCount} / ${summary.cancelledCount}',
+                  subtitle: 'Finalized (${_analyticsPeriod.label})',
+                  cardBg: cardBg,
+                  lineCol: lineCol,
+                  inkCol: inkCol,
+                  muteCol: muteCol,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 20),
+
+          // ── Real-Time Dashboard Analytics Graphs ──
+          AdminSalesChart(
+            orders: summary.filteredOrders,
+            period: _analyticsPeriod,
+            buckets: summary.buckets,
+          ),
+          const SizedBox(height: 14),
+          AdminCategoryDistributionChart(orders: summary.filteredOrders),
+          const SizedBox(height: 14),
+          AdminOrderStatusDistributionChart(orders: summary.filteredOrders),
+
+          const SizedBox(height: 24),
+
+          // Top Selling Products Section
+          Text(
+            'Top Selling Items (${_analyticsPeriod.label})',
+            style: GoogleFonts.playfairDisplay(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: inkCol,
             ),
           ),
+          const SizedBox(height: 12),
+
+          if (summary.topSellingItems.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: lineCol),
+              ),
+              child: Center(
+                child: Text(
+                  'No completed orders in this ${_analyticsPeriod.label.toLowerCase()} period yet.',
+                  style: GoogleFonts.figtree(color: muteCol),
+                ),
+              ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: lineCol),
+              ),
+              child: Column(
+                children: summary.topSellingItems.asMap().entries.map((entry) {
+                  final index = entry.key;
+                  final item = entry.value;
+                  final isLast = index == summary.topSellingItems.length - 1;
+
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      border: isLast
+                          ? null
+                          : Border(bottom: BorderSide(color: lineCol)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: index == 0
+                                ? const Color(0xFFD4A373)
+                                : (isDark
+                                    ? const Color(0xFF3F3536)
+                                    : const Color(0xFFE5DDD8)),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '#${index + 1}',
+                            style: GoogleFonts.figtree(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: index == 0 ? Colors.white : inkCol,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.name.isNotEmpty ? item.name : 'Product',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: inkCol,
+                                ),
+                              ),
+                              Text(
+                                '${item.qty} sold',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 12,
+                                  color: muteCol,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          peso(item.revenue),
+                          style: GoogleFonts.playfairDisplay(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
         ],
       ),
     );

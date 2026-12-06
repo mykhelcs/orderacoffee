@@ -120,10 +120,49 @@ class NotificationsScreen extends ConsumerWidget {
         actions: [
           if (unreadCount > 0)
             TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: () => ref
                   .read(notificationRepositoryProvider)
                   .markAllAsRead(items),
               child: const Text('Mark all read'),
+            ),
+          if (items.isNotEmpty)
+            TextButton(
+              key: const Key('clear_all_notifications_btn'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.bad,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  await ref
+                      .read(notificationRepositoryProvider)
+                      .clearAllNotifications(items);
+                  messenger
+                    ..removeCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        content: Text('All notifications cleared.'),
+                      ),
+                    );
+                } catch (e) {
+                  messenger
+                    ..removeCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text('Could not clear notifications: $e'),
+                      ),
+                    );
+                }
+              },
+              child: const Text('Clear All'),
             ),
         ],
       ),

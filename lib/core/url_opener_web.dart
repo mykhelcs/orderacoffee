@@ -10,8 +10,19 @@ external JSAny? _jsWindowOpen(String url, String target);
 @JS('window.location.assign')
 external void _jsLocationAssign(String url);
 
-/// Opens an external [url] in the browser (new tab by default, falling back to
-/// same-tab navigation if a popup blocker intercepts `window.open`).
+@JS('document.createElement')
+external _JsAnchorElement _jsCreateElement(String tagName);
+
+extension type _JsAnchorElement(JSObject _) implements JSObject {
+  external set href(String value);
+  external set rel(String value);
+  external void click();
+}
+
+/// Opens an external [url] in the browser.
+///
+/// For `tel:` and `mailto:` links, triggers a detached anchor click so the
+/// current web app tab never navigates away or redirects to another portal.
 Future<bool> openExternalUrl(String url, {bool newTab = true}) async {
   final clean = url.trim();
   if (clean.isEmpty) return false;
@@ -19,6 +30,14 @@ Future<bool> openExternalUrl(String url, {bool newTab = true}) async {
     return externalUrlLauncherOverride!(clean);
   }
   try {
+    final lower = clean.toLowerCase();
+    if (lower.startsWith('tel:') || lower.startsWith('mailto:')) {
+      final anchor = _jsCreateElement('a');
+      anchor.href = clean;
+      anchor.rel = 'noopener noreferrer';
+      anchor.click();
+      return true;
+    }
     if (newTab) {
       final win = _jsWindowOpen(clean, '_blank');
       if (win != null) return true;

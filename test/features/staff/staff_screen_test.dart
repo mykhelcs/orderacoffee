@@ -120,12 +120,14 @@ void main() {
       );
     });
 
-    testWidgets('Tapping Receive Cash opens Cashier Drawer with change calculator', (tester) async {
+    testWidgets('Tapping Receive Cash opens Cashier Drawer with change calculator for in-store order (delivery COD hidden)', (tester) async {
       await tester.pumpWidget(createStaffTestWidget());
       await tester.pumpAndSettle();
 
-      // Tap "Receive Cash" button on EJ Obiena order (₱205 - oldest in FIFO queue)
-      await tester.tap(find.text('Receive Cash').first);
+      // Delivery COD order (EJ Obiena) must NOT have Receive Cash; only Dine-In order (Carlos Yulo, ₱340) shows it
+      expect(find.text('Receive Cash'), findsOneWidget);
+      await tester.ensureVisible(find.text('Receive Cash'));
+      await tester.tap(find.text('Receive Cash'));
       await tester.pumpAndSettle();
 
       // Drawer modal open
@@ -136,8 +138,8 @@ void main() {
       await tester.enterText(find.byType(TextField), '500');
       await tester.pumpAndSettle();
 
-      // Change: ₱500 - ₱205 = ₱295
-      expect(find.textContaining('295'), findsOneWidget);
+      // Change: ₱500 - ₱340 = ₱160
+      expect(find.textContaining('160'), findsOneWidget);
       expect(find.text('Confirm Cash Receipt'), findsOneWidget);
     });
 

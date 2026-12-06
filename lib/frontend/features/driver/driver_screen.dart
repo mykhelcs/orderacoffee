@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:orderacoffee/backend/models/order.dart';
 import 'package:orderacoffee/backend/services/delivery_eta_calculator.dart';
 import 'package:orderacoffee/backend/services/location_service.dart';
+import 'package:orderacoffee/backend/services/notification_service.dart';
 import 'package:orderacoffee/core/url_opener.dart';
 import 'package:orderacoffee/core/utils.dart';
 import 'package:orderacoffee/frontend/features/auth/auth_provider.dart';
@@ -32,6 +36,242 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
   bool _isSubmitting = false;
   bool _isLiveGpsSharing = false;
   String? _activeOrderId;
+  final Set<String> _knownIncomingOrderIds = <String>{};
+  bool _seededIncomingOrders = false;
+  Order? _incomingOrderAlert;
+
+  void _handleIncomingOrdersUpdate(
+    List<Order> orders, {
+    required bool isOnline,
+    required String driverUid,
+  }) {
+    final incoming = orders.where((o) {
+      if (o.type != OrderType.delivery) return false;
+      return o.status == OrderStatus.ready ||
+          (o.driverId == driverUid &&
+              (o.status == OrderStatus.preparing ||
+                  o.status == OrderStatus.outForDelivery));
+    }).toList();
+
+    final currentIds = incoming.map((o) => o.id).toSet();
+    if (!_seededIncomingOrders) {
+      _knownIncomingOrderIds
+        ..clear()
+        ..addAll(currentIds);
+      _seededIncomingOrders = true;
+      return;
+    }
+
+    final newlyArrived = incoming
+        .where((o) => !_knownIncomingOrderIds.contains(o.id))
+        .toList();
+    _knownIncomingOrderIds.addAll(currentIds);
+
+    if (newlyArrived.isEmpty || !isOnline) return;
+
+    final newest = newlyArrived.first;
+    final customerLabel =
+        newest.userName.trim().isNotEmpty ? newest.userName.trim() : 'Customer';
+    final addressLabel = (newest.address ?? '').trim().isNotEmpty
+        ? newest.address!.trim()
+        : 'Delivery location';
+
+    if (mounted) {
+      setState(() => _incomingOrderAlert = newest);
+    }
+
+    // Play audio/haptic cue without requiring extra plugins
+    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited(HapticFeedback.heavyImpact());
+
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.ok,
+            duration: const Duration(seconds: 4),
+            content: Text(
+              'New delivery ready for $customerLabel • $addressLabel',
+            ),
+          ),
+        );
+    }
+
+    if (!kIsWeb) {
+      try {
+        unawaited(
+          NotificationService.showLocalNotification(
+            id: newest.id.hashCode & 0x7fffffff,
+            title: 'New Delivery Order Ready (${newest.shortCode})',
+            body: '$customerLabel • $addressLabel • ${peso(newest.total)}',
+            payload: newest.id,
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _showContactCustomerSheet(
+    BuildContext context, {
+    required Order order,
+    required String? primaryPhone,
+    required String? backupPhone,
+  }) async {
+    final customerName =
+        order.userName.trim().isNotEmpty ? order.userName.trim() : 'Customer';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        final cardBg = isDark ? AppColors.cardDark : AppColors.cardLight;
+        final lineCol = isDark ? AppColors.lineDark : AppColors.lineLight;
+        final inkCol = isDark ? AppColors.inkDark : AppColors.inkLight;
+        final muteCol = isDark ? AppColors.muteDark : AppColors.muteLight;
+
+        Widget buildPhoneRow(String label, String phone) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF261E1C) : const Color(0xFFFBF8F5),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: lineCol),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.phone_rounded, size: 18, color: AppColors.ok),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: GoogleFonts.figtree(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: muteCol,
+                        ),
+                      ),
+                      SelectableText(
+                        phone,
+                        style: GoogleFonts.figtree(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: inkCol,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Copy number',
+                  icon: Icon(Icons.copy_rounded, size: 19, color: muteCol),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: phone));
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    }
+                    if (mounted) {
+                      ScaffoldMessenger.of(this.context)
+                        ..removeCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(content: Text('Copied $phone to clipboard')),
+                        );
+                    }
+                  },
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () async {
+                    final opened = await openExternalUrl(
+                      'tel:$phone',
+                      newTab: false,
+                    );
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    }
+                    if (!opened && mounted) {
+                      ScaffoldMessenger.of(this.context)
+                        ..removeCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(content: Text('Dial manually: $phone')),
+                        );
+                    }
+                  },
+                  icon: const Icon(Icons.call_rounded, size: 16),
+                  label: const Text('Dial'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Container(
+          key: const Key('driver_contact_customer_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border.all(color: lineCol),
+          ),
+          child: SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: lineCol,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Contact $customerName',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.playfairDisplay(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: inkCol,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.close_rounded, color: muteCol),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Tap Dial to launch your phone dialer or Copy to paste into any calling app.',
+                  style: GoogleFonts.figtree(fontSize: 12, color: muteCol),
+                ),
+                const SizedBox(height: 14),
+                if (primaryPhone != null && primaryPhone.isNotEmpty)
+                  buildPhoneRow('Primary Phone', primaryPhone),
+                if (backupPhone != null &&
+                    backupPhone.isNotEmpty &&
+                    backupPhone != primaryPhone)
+                  buildPhoneRow('Backup Phone', backupPhone),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Future<void> _refreshDriverFeed() async {
     ref.invalidate(deliveryOrdersStreamProvider);
@@ -115,6 +355,27 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
         : 'New';
 
     final allOrders = ref.watch(deliveryOrdersStreamProvider).valueOrNull ?? [];
+
+    ref.listen<AsyncValue<List<Order>>>(
+      deliveryOrdersStreamProvider,
+      (_, next) {
+        final list = next.valueOrNull;
+        if (list == null) return;
+        _handleIncomingOrdersUpdate(
+          list,
+          isOnline: isOnline,
+          driverUid: driverUid,
+        );
+      },
+    );
+    if (!_seededIncomingOrders &&
+        ref.read(deliveryOrdersStreamProvider).hasValue) {
+      _handleIncomingOrdersUpdate(
+        allOrders,
+        isOnline: isOnline,
+        driverUid: driverUid,
+      );
+    }
 
     // Single-driver dashboard:
     // - Active deliveries: any non-completed delivery already picked up / out for delivery.
@@ -351,6 +612,75 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
             ),
 
             const SizedBox(height: 16),
+
+            if (_incomingOrderAlert != null && isOnline) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Container(
+                  key: const Key('driver_incoming_order_alert'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.ok.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.ok.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.notifications_active_rounded,
+                        color: AppColors.ok,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'New Delivery Order Arrived!',
+                              style: GoogleFonts.figtree(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ok,
+                              ),
+                            ),
+                            Text(
+                              '${_incomingOrderAlert!.userName.isNotEmpty ? _incomingOrderAlert!.userName : 'Customer'} • ${_incomingOrderAlert!.address ?? 'Delivery location'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.figtree(
+                                fontSize: 12,
+                                color: inkCol,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Dismiss alert',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: muteCol,
+                        ),
+                        onPressed: () =>
+                            setState(() => _incomingOrderAlert = null),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
 
             // ── Active Delivery & Ready Orders Dashboard ──
             Expanded(
@@ -727,124 +1057,262 @@ class _DriverScreenState extends ConsumerState<DriverScreen> {
                 Text('Note: ${order.note}', style: GoogleFonts.figtree(fontSize: 12, color: AppColors.crema)),
               ],
               const Divider(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: GhostButton(
-                      label: 'Call Customer',
-                      icon: Icons.phone_in_talk_rounded,
-                      onPressed: () async {
-                        final primary =
-                            DriverNotifier.extractCustomerPhone(order);
-                        final backup = DriverNotifier.extractBackupPhone(order);
-                        final targetPhone = primary ?? backup;
-                        if (targetPhone == null || targetPhone.isEmpty) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context)
-                              ..removeCurrentSnackBar()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'No customer phone available for ${order.userName.isNotEmpty ? order.userName : 'this customer'}.',
+              // ── Customer Contact Action ──
+              SizedBox(
+                width: double.infinity,
+                child: GhostButton(
+                  label: 'Call Customer',
+                  icon: Icons.phone_in_talk_rounded,
+                  onPressed: () async {
+                    final primary = DriverNotifier.extractCustomerPhone(order);
+                    final backup = DriverNotifier.extractBackupPhone(order);
+                    final targetPhone = primary ?? backup;
+                    if (targetPhone == null || targetPhone.isEmpty) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context)
+                          ..removeCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'No customer phone available for ${order.userName.isNotEmpty ? order.userName : 'this customer'}.',
+                              ),
+                            ),
+                          );
+                      }
+                      return;
+                    }
+                    if (kIsWeb) {
+                      await _showContactCustomerSheet(
+                        context,
+                        order: order,
+                        primaryPhone: primary,
+                        backupPhone: backup,
+                      );
+                      return;
+                    }
+                    final launched = await openExternalUrl(
+                      'tel:$targetPhone',
+                      newTab: false,
+                    );
+                    if (!launched && context.mounted) {
+                      await _showContactCustomerSheet(
+                        context,
+                        order: order,
+                        primaryPhone: primary,
+                        backupPhone: backup,
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // ── Clarified Rider GPS Controls (Live Hardware vs Demo Step) ──
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF261E1C)
+                      : const Color(0xFFFBF8F5),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: lineCol),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'RIDER GPS CONTROLS',
+                      style: GoogleFonts.figtree(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: muteCol,
+                      ),
+                    ),
+                    if (order.status == OrderStatus.outForDelivery) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Share Live Device GPS',
+                                      style: GoogleFonts.figtree(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: inkCol,
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            AppColors.ok.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        'REAL-TIME',
+                                        style: GoogleFonts.figtree(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.ok,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _isLiveGpsSharing
+                                      ? 'Broadcasts your phone\'s real hardware GPS automatically while driving.'
+                                      : 'Auto-streams real hardware geolocation to the customer tracking map.',
+                                  style: GoogleFonts.figtree(
+                                    fontSize: 11.5,
+                                    color: muteCol,
                                   ),
                                 ),
-                              );
-                          }
-                          return;
-                        }
-                        final launched = await openExternalUrl(
-                          'tel:$targetPhone',
-                          newTab: false,
-                        );
-                        if (!launched && context.mounted) {
-                          ScaffoldMessenger.of(context)
-                            ..removeCurrentSnackBar()
-                            ..showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Customer phone: $targetPhone${backup != null && backup != targetPhone ? ' (Backup: $backup)' : ''}',
-                                ),
-                              ),
-                            );
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: GhostButton(
-                      label: 'Advance Rider GPS',
-                      icon: Icons.gps_fixed_rounded,
-                      onPressed: () async {
-                        try {
-                          await ref.read(driverProvider).advanceRiderGps(order);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Rider GPS tracker updated on customer map!',
-                                ),
-                              ),
-                            );
-                          }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Failed to update GPS: $e')),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              if (order.status == OrderStatus.outForDelivery) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Share Live Device GPS',
-                              style: GoogleFonts.figtree(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: inkCol,
-                              ),
+                              ],
                             ),
-                            Text(
-                              _isLiveGpsSharing
-                                  ? 'Streaming live location to customer tracking map'
-                                  : 'Enable automatic GPS updates while driving',
-                              style: GoogleFonts.figtree(
-                                fontSize: 11.5,
-                                color: muteCol,
-                              ),
+                          ),
+                          Switch.adaptive(
+                            key: const Key('driver_live_gps_switch'),
+                            value: _isLiveGpsSharing,
+                            activeTrackColor: Colors.green,
+                            onChanged: (_) => _toggleLiveGps(order),
+                          ),
+                        ],
+                      ),
+                      Divider(height: 16, color: lineCol),
+                    ] else
+                      const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Manual Route Step',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: inkCol,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.crema.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'DEMO / MANUAL',
+                            style: GoogleFonts.figtree(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.crema,
                             ),
-                          ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Manually steps the rider pin along the delivery route (for testing/demo when not physically moving).',
+                      style: GoogleFonts.figtree(
+                        fontSize: 11.5,
+                        color: muteCol,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Tooltip(
+                      message:
+                          'Manually simulates moving the rider one step closer along the route',
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: GhostButton(
+                          label: 'Advance Rider GPS',
+                          icon: Icons.gps_fixed_rounded,
+                          onPressed: () async {
+                            try {
+                              await ref
+                                  .read(driverProvider)
+                                  .advanceRiderGps(order);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Simulated rider step updated on customer map!',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Failed to update GPS: $e'),
+                                  ),
+                                );
+                              }
+                            }
+                          },
                         ),
                       ),
-                      Switch.adaptive(
-                        key: const Key('driver_live_gps_switch'),
-                        value: _isLiveGpsSharing,
-                        activeTrackColor: Colors.green,
-                        onChanged: (_) => _toggleLiveGps(order),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (isCOD && order.status == OrderStatus.outForDelivery) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warn.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.warn.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.payments_outlined,
+                        size: 16,
+                        color: AppColors.warn,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Receive Cash on Delivery: Collect ${peso(order.total)} from customer before completing.',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.warn,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 4),
               ],
-              Text(
-                'Use Navigate for Google Maps directions. Advance Rider GPS updates your live tracker position along the route toward the customer.',
-                style: GoogleFonts.figtree(fontSize: 11, color: muteCol),
-              ),
-              const SizedBox(height: 10),
               if (order.status == OrderStatus.outForDelivery)
                 BrandButton(
                   label: isCOD

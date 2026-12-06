@@ -195,12 +195,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Financial Overview'), findsOneWidget);
-      expect(find.text("Today's Revenue"), findsOneWidget);
+      expect(find.text('Weekly'), findsOneWidget);
+      expect(find.text('Monthly'), findsOneWidget);
+      expect(find.text('Annually'), findsOneWidget);
+      expect(find.text('Weekly Revenue'), findsOneWidget);
       expect(find.text('Average Order Value'), findsOneWidget);
       expect(find.text('Active in Queue'), findsOneWidget);
 
       // Verify dashboard charts
-      expect(find.text('Hourly Revenue & Demand'), findsOneWidget);
+      expect(find.text('Weekly Revenue & Demand'), findsOneWidget);
 
       await tester.scrollUntilVisible(find.text('Sales by Menu Category'), 100);
       expect(find.text('Sales by Menu Category'), findsOneWidget);
